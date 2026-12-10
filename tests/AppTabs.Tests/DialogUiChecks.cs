@@ -62,7 +62,9 @@ namespace AppTabs.Tests
                 Check(hotkey.Items.Count == 4 && hotkey.SelectedIndex == 2, "settings limits global hotkey to four existing choices");
                 var recent = dialog.Controls.Find("recentJoinLimit", true).OfType<NumericUpDown>().Single();
                 var borderless = dialog.Controls.Find("borderlessGrouped", true).OfType<CheckBox>().Single();
-                Check(recent.Value == 2 && borderless.Checked, "settings exposes recent app limit and borderless grouped");
+                var hideToTray = dialog.Controls.Find("hideToTray", true).OfType<CheckBox>().Single();
+                Check(recent.Value == 2 && borderless.Checked && hideToTray.Checked && hideToTray.Text == "隐藏到系统托盘",
+                    "settings exposes recent app limit, borderless grouped and hide-to-tray");
                 Check(dialog.Controls.Find("settingsNavigation", true).Single().Controls.Count == 2, "settings side navigation has exactly two pages");
                 Check(dialog.Controls.Find("generalPage", true).Single().Visible && !dialog.Controls.Find("hotkeyPage", true).Single().Visible, "general page opens first");
                 Check(dialog.Controls.Find("generalPage", true).Single().Controls.Find("hideToTray", true).Length == 0 &&
@@ -73,7 +75,11 @@ namespace AppTabs.Tests
                 Check(!dialog.Controls.Find("generalPage", true).Single().Visible && dialog.Controls.Find("hotkeyPage", true).Single().Visible, "hotkey navigation selects second page");
                 var table = dialog.Controls.Find("fixedBindings", true).OfType<TableLayoutPanel>().Single();
                 string fixedText = string.Join(" ", table.Controls.Cast<Control>().Select(c => c.Text));
-                Check(table.RowCount == 6 && fixedText.Contains("PageDown") && fixedText.Contains("PageUp") && fixedText.Contains("Ctrl + W") && fixedText.Contains("Ctrl + F"), "fixed shortcut reference includes KeyboardHook bindings");
+                Check(table.RowCount == 7 && fixedText.Contains("PageDown") && fixedText.Contains("PageUp") && fixedText.Contains("Ctrl + W") &&
+                    fixedText.Contains("Ctrl + 1 … 9") && fixedText.Contains("Ctrl + 0") && fixedText.Contains("Ctrl + P") &&
+                    fixedText.Contains("Ctrl + Shift + B"), "fixed shortcut reference includes KeyboardHook bindings");
+                Check(!fixedText.Contains("Ctrl + 9") && !fixedText.Contains("Ctrl + F") && !fixedText.Contains("Ctrl + 1 … 8"),
+                    "fixed shortcut reference merges numbered tabs and drops the old search key");
                 Check(!Descendants(dialog).Any(c => c.Text.Contains("多行")), "settings does not add multiline tab preferences");
                 preference.SelectedIndex = 2; hotkey.SelectedIndex = 3;
                 ((CheckBox)dialog.Controls.Find("hideToTray", true).Single()).Checked = false;

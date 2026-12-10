@@ -27,7 +27,7 @@ namespace AppTabs.App
         private GlobalHotkey? hotkey;
         private NotifyIcon? tray;
         private int modalDepth;
-        private bool exiting, ready, pendingRaise;
+        private bool exiting, ready, pendingRaise, forceExit;
         private Rectangle lastNormal;
         private bool lastMaximized;
         public HostController Controller => controller;
@@ -59,6 +59,7 @@ namespace AppTabs.App
             content.DoubleClick += (_, __) => { if (controller.Sessions.Count == 0) OpenPicker(); };
             Controls.Add(content);
             InitializeChrome();
+            SetToolbarVisible(state.ToolbarHidden != true, false);
             detach.Click += (_, __) => ShowDetachMenu();
             saveGroup.Click += (_, __) => Queue(SaveGroup);
             restoreGroup.Click += (_, __) => Queue(RestoreGroup);
@@ -105,6 +106,7 @@ namespace AppTabs.App
             }
             monitor.Start(); RefreshUi();
             if (libraryError.Length != 0) SetStatus(libraryError);
+            SyncTrayIcon();
         }
         public WindowSession JoinWindow(WindowIdentity identity, AttachPreference preference)
         {
@@ -341,7 +343,7 @@ namespace AppTabs.App
                     RecentAppsPolicy.Trim(candidate.RecentApps, candidate.RecentJoinLimit);
                     SettingsCommit.Save(state, candidate, stateStore.Save, hotkey == null ? (Action<int>?)null : hotkey.Apply,
                         hotkey == null || hotkey.Registered);
-                    state = candidate; SetStatus("设置已保存；挂载模式只影响新加入窗口。");
+                    state = candidate; SyncCloseTooltip(); SyncTrayIcon(); SetStatus("设置已保存；挂载模式只影响新加入窗口。");
                 });
             }
         }
@@ -426,14 +428,20 @@ namespace AppTabs.App
             {
                 if (action == TabAction.Detach) { if (controller.Active != null) Detach(controller.Active); return; }
                 if (action == TabAction.Search) { SearchTabs(); return; }
+                if (action == TabAction.ToggleToolbar) { ToggleToolbar(); return; }
                 WindowSession? next;
-                if (action == TabAction.Next || action == TabAction.Previous) next = controller.Adjacent(action == TabAction.Next ? 1 : -1);
-                else { int index = (int)action - (int)TabAction.First; next = index >= 0 ? controller.Sessions.ElementAtOrDefault(index) : null; }
+                if (action == TabAction.Last) next = controller.Sessions.LastOrDefault();
+                else if (action == TabAction.Next || action == TabAction.Previous) next = controller.Adjacent(action == TabAction.Next ? 1 : -1);
+                else
+                {
+                    int index = (int)action - (int)TabAction.First;
+                    next = index >= 0 && index < 9 ? controller.Sessions.ElementAtOrDefault(index) : null;
+                }
                 if (next != null) Select(next);
             });
         }
         private void UpdateKeyboardScope() => keyboard?.SetScope(Handle, controller.Active?.Identity.Hwnd ?? IntPtr.Zero,
-            modalDepth == 0 && HostVisible && controller.Sessions.Count > 0);
+            modalDepth == 0 && HostVisible);
         private void RefreshUi()
         {
             tabs.Bind(controller.Sessions, controller.Active); content.Invalidate();
@@ -441,7 +449,7 @@ namespace AppTabs.App
             restoreGroup.Enabled = state.Group.Count > 0; search.Enabled = controller.Sessions.Count > 0;
             Text = controller.Active == null ? "AppTabs" : controller.Active.DisplayTitle + " — AppTabs";
             UpdateKeyboardScope();
-            if (status.Text.Length == 0) SetStatus("Ctrl+Tab 切换 · Ctrl+W 分离 · Ctrl+F 搜索 · Ctrl+Alt+Space 呼出");
+            if (status.Text.Length == 0) SetStatus("Ctrl+Tab 切换 · Ctrl+W 分离 · Ctrl+P 搜索 · Ctrl+Alt+Space 呼出");
         }
         private void PaintWelcome(object? sender, PaintEventArgs e)
         {
@@ -461,15 +469,31 @@ namespace AppTabs.App
             var root = NativeUi.GetAncestor(foreground, 2);
             if (HostVisible && (root == Handle || foreground == controller.Active?.Identity.Hwnd))
             {
-                controller.SetActiveVisible(false);
-                if (state.HideToTray) { Hide(); ShowTrayIcon(); }
-                else { WindowState = FormWindowState.Minimized; HideTrayIcon(); }
-                UpdateKeyboardScope();
+                if (state.HideToTray) HideHostToTray();
+                else
+                {
+                    controller.SetActiveVisible(false);
+                    WindowState = FormWindowState.Minimized;
+                    HideTrayIcon();
+                    UpdateKeyboardScope();
+                }
             }
             else ShowHost();
         }
+        private void HideHostToTray()
+        {
+            controller.SetActiveVisible(false);
+            Hide();
+            ShowTrayIcon();
+            UpdateKeyboardScope();
+        }
+        private void ExitApplication()
+        {
+            forceExit = true;
+            Close();
+        }
         private void ShowHost()
-        { Show(); WindowState = lastMaximized ? FormWindowState.Maximized : FormWindowState.Normal; NativeUi.SetForegroundWindow(Handle); ScheduleLayout(true); HideTrayIcon(); UpdateKeyboardScope(); }
+        { Show(); WindowState = lastMaximized ? FormWindowState.Maximized : FormWindowState.Normal; NativeUi.SetForegroundWindow(Handle); ScheduleLayout(true); SyncTrayIcon(); UpdateKeyboardScope(); }
         private void ShowTrayIcon()
         {
             if (IsDisposed) return;
@@ -479,13 +503,14 @@ namespace AppTabs.App
                 menu.Items.Add("显示 AppTabs", null, (_, __) => ShowHost());
                 menu.Items.Add("加入窗口…", null, (_, __) => { ShowHost(); Queue(OpenPicker); });
                 menu.Items.Add(new ToolStripSeparator());
-                menu.Items.Add("退出并保留所有软件", null, (_, __) => Close());
+                menu.Items.Add("退出并保留所有软件", null, (_, __) => ExitApplication());
                 tray = new NotifyIcon { Icon = Icon, Text = "AppTabs", ContextMenuStrip = menu };
                 tray.DoubleClick += (_, __) => ShowHost();
             }
             tray.Visible = true;
         }
         private void HideTrayIcon() { if (tray != null) tray.Visible = false; }
+        private void SyncTrayIcon() { if (state.HideToTray) ShowTrayIcon(); else HideTrayIcon(); }
         protected override void WndProc(ref Message m)
         {
             if (m.Msg == 0x312 && m.WParam.ToInt32() == GlobalHotkey.Id) { Queue(() => TryAction(ToggleHost)); return; }
@@ -507,6 +532,15 @@ namespace AppTabs.App
         {
             if (exiting) { base.OnFormClosing(e); return; }
             if (modalDepth > 0) { e.Cancel = true; return; }
+            if (ready && !forceExit && state.HideToTray && e.CloseReason == CloseReason.UserClosing)
+            {
+                // Closing the host must not tear down attached software; hide it instead.
+                // Explicit exit paths (tray / app menu / OS shutdown) bypass this branch.
+                e.Cancel = true;
+                try { HideHostToTray(); }
+                catch (Exception error) { SetStatus("隐藏到系统托盘失败：" + error.Message); }
+                return;
+            }
             exiting = true; monitor.Stop(); layoutTimer.Stop(); UpdateKeyboardScope();
             // Restoring windows must remain possible even if settings persistence fails.
             string saveError = "";

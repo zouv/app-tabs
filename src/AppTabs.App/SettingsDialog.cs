@@ -11,7 +11,7 @@ namespace AppTabs.App
         private readonly ComboBox hotkey = new ComboBox { Name = "hotkeyChoice", DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
         private readonly NumericUpDown recentLimit = new NumericUpDown { Name = "recentJoinLimit", Minimum = RecentAppsPolicy.MinimumLimit, Maximum = RecentAppsPolicy.MaximumLimit, Dock = DockStyle.Fill };
         private readonly CheckBox borderless = new CheckBox { Name = "borderlessGrouped", Text = "分组窗口使用无边框", Dock = DockStyle.Fill, AutoSize = false };
-        private readonly CheckBox hide = new CheckBox { Name = "hideToTray", Text = "切后台时隐藏到系统托盘", Dock = DockStyle.Fill, AutoSize = false };
+        private readonly CheckBox hide = new CheckBox { Name = "hideToTray", Text = "隐藏到系统托盘", Dock = DockStyle.Fill, AutoSize = false };
         private readonly Panel general, keys;
         private readonly Button generalNav, keysNav;
         public AttachPreference Preference => (AttachPreference)preference.SelectedIndex;
@@ -55,10 +55,10 @@ namespace AppTabs.App
             AddRow(keyRows, Field("呼出 / 切后台", hotkey), 42);
             AddRow(keyRows, Note("仅提供以上四个候选；保存后由宿主注册并反馈占用情况。"), 34);
             AddRow(keyRows, hide, 34);
-            AddRow(keyRows, Note("默认不勾选：最小化并保留任务栏按钮。\n勾选后隐藏到系统托盘；托盘图标只在隐藏期间出现。"), 42);
-            AddRow(keyRows, Section("固定标签快捷键"), 34);
-            AddRow(keyRows, FixedBindings(), 168);
-            AddRow(keyRows, Note("仅宿主或当前标签前台生效；模态对话框期间停用。\n这些标签快捷键为固定说明，不支持任意重绑。"), 48);
+            AddRow(keyRows, Note("默认不勾选：关闭窗口直接退出并保留软件；全局快捷键切后台时最小化。\n勾选后关闭窗口 / 切后台都会隐藏到系统托盘，托盘图标常驻（窗口显示时也可见）。\n退出请使用托盘菜单或应用图标菜单。"), 56);
+            AddRow(keyRows, Section("固定应用内快捷键"), 34);
+            AddRow(keyRows, FixedBindings(), 196);
+            AddRow(keyRows, Note("仅宿主或当前标签前台生效；模态对话框期间停用。\n这些应用内快捷键为固定说明，不支持任意重绑。"), 48);
             AddSpacer(keyRows);
             host.Controls.Add(general); host.Controls.Add(keys);
 
@@ -106,13 +106,14 @@ namespace AppTabs.App
         }
         private static Control FixedBindings()
         {
-            var table = new TableLayoutPanel { Name = "fixedBindings", ColumnCount = 2, RowCount = 6, BackColor = Theme.Surface, Padding = new Padding(10, 0, 8, 0) };
+            var table = new TableLayoutPanel { Name = "fixedBindings", ColumnCount = 2, RowCount = 7, BackColor = Theme.Surface, Padding = new Padding(10, 0, 8, 0) };
             table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 62)); table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 38));
             string[,] bindings = { { "Ctrl + Tab / Ctrl + PageDown", "下一个标签" }, { "Ctrl + Shift + Tab / Ctrl + PageUp", "上一个标签" },
-                { "Ctrl + 1 … 8", "跳转第 1 … 8 个标签" }, { "Ctrl + 9", "跳转第 9 个标签" }, { "Ctrl + W", "分离并保留软件" }, { "Ctrl + F", "搜索标签" } };
-            for (int i = 0; i < 6; i++)
+                { "Ctrl + 1 … 9", "跳转第 1 … 9 个标签" }, { "Ctrl + 0", "跳转到最后一个标签" }, { "Ctrl + W", "分离并保留软件" },
+                { "Ctrl + P", "搜索标签" }, { "Ctrl + Shift + B", "隐藏 / 显示工具栏" } };
+            for (int i = 0; i < 7; i++)
             {
-                table.RowStyles.Add(new RowStyle(SizeType.Percent, 100F / 6));
+                table.RowStyles.Add(new RowStyle(SizeType.Percent, 100F / 7));
                 for (int j = 0; j < 2; j++) table.Controls.Add(new Label { Text = bindings[i, j], Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, UseMnemonic = false }, j, i);
             }
             return table;

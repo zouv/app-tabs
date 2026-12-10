@@ -151,8 +151,11 @@ namespace AppTabs.Tests
         }
         private static void PolicyChecks()
         {
-            foreach (var pair in new[] { (Keys.Tab, false, TabAction.Next), (Keys.Tab, true, TabAction.Previous), (Keys.W, false, TabAction.Detach), (Keys.F, false, TabAction.Search), (Keys.PageDown, false, TabAction.Next), (Keys.PageUp, false, TabAction.Previous), (Keys.D1, false, TabAction.First), (Keys.D9, false, TabAction.Ninth) })
+            foreach (var pair in new[] { (Keys.Tab, false, TabAction.Next), (Keys.Tab, true, TabAction.Previous), (Keys.W, false, TabAction.Detach),
+                (Keys.P, false, TabAction.Search), (Keys.B, true, TabAction.ToggleToolbar), (Keys.PageDown, false, TabAction.Next),
+                (Keys.PageUp, false, TabAction.Previous), (Keys.D0, false, TabAction.Last), (Keys.D1, false, TabAction.First), (Keys.D9, false, TabAction.Ninth) })
                 Check(KeyboardHook.Resolve(pair.Item1, true, pair.Item2, false) == pair.Item3, "shortcut " + pair.Item1);
+            Check(KeyboardHook.Resolve(Keys.F, true, false, false) == null, "old search shortcut is released");
             Check(KeyboardHook.Resolve(Keys.Tab, false, false, false) == null, "no unmodified tab capture");
             Check(KeyboardHook.Resolve(Keys.W, true, false, true) == null, "no Alt chord capture");
             var candidates = new[] { Identity(20), Identity(21) };

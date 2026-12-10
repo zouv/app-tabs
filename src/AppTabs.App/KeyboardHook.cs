@@ -4,7 +4,11 @@ using System.Windows.Forms;
 
 namespace AppTabs.App
 {
-    public enum TabAction { Next, Previous, Detach, Search, First, Second, Third, Fourth, Fifth, Sixth, Seventh, Eighth, Ninth }
+    public enum TabAction
+    {
+        Next, Previous, Detach, Search, ToggleToolbar,
+        First, Second, Third, Fourth, Fifth, Sixth, Seventh, Eighth, Ninth, Last
+    }
 
     public sealed class KeyboardHook : IDisposable
     {
@@ -30,7 +34,9 @@ namespace AppTabs.App
             if (!shift && key == Keys.PageDown) return TabAction.Next;
             if (!shift && key == Keys.PageUp) return TabAction.Previous;
             if (!shift && key == Keys.W) return TabAction.Detach;
-            if (!shift && key == Keys.F) return TabAction.Search;
+            if (!shift && key == Keys.P) return TabAction.Search;
+            if (shift && key == Keys.B) return TabAction.ToggleToolbar;
+            if (!shift && key == Keys.D0) return TabAction.Last;
             if (!shift && key >= Keys.D1 && key <= Keys.D9) return (TabAction)((int)TabAction.First + (int)key - (int)Keys.D1);
             return null;
         }

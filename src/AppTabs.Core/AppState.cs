@@ -54,6 +54,7 @@ namespace AppTabs.Core
         [DataMember] public AttachPreference Preference { get; set; }
         [DataMember] public int HotkeyChoice { get; set; }
         [DataMember] public bool HideToTray { get; set; }
+        [DataMember] public bool ToolbarHidden { get; set; }
         [DataMember] public int RecentJoinLimit { get; set; } = RecentAppsPolicy.DefaultLimit;
         [DataMember] public List<RecentApp> RecentApps { get; set; } = new List<RecentApp>();
         [DataMember] public bool? BorderlessGrouped { get; set; }
@@ -64,6 +65,7 @@ namespace AppTabs.Core
         {
             Version = Version, X = X, Y = Y, Width = Width, Height = Height, Maximized = Maximized,
             Preference = Preference, HotkeyChoice = HotkeyChoice, HideToTray = HideToTray,
+            ToolbarHidden = ToolbarHidden,
             RecentJoinLimit = RecentJoinLimit, RecentApps = RecentApps.Select(app => app.Copy()).ToList(),
             BorderlessGrouped = BorderlessGrouped,
             Group = Group.Select(window => window.Copy()).ToList(), ActiveIndex = ActiveIndex

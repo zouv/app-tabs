@@ -57,6 +57,22 @@ namespace AppTabs.Tests
                     var point = ui.PointToScreen(new Point(bar.Parent.Left + bar.Left + 60, 1));
                     Check(SendMessage(ui.Handle, 0x84, IntPtr.Zero, PackedPoint(point)).ToInt32() == 12, "top frame hit testing at " + width);
                 }
+                var toolbarControl = ui.Controls.Find("toolbar", true).Single();
+                var appMenu = (ContextMenuStrip)typeof(MainForm).GetField("appMenu", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(ui)!;
+                var toggle = appMenu.Items.OfType<ToolStripMenuItem>().Single(item => item.Name == "toggleToolbar");
+                Check(toolbarControl.Visible && toggle.Text == "隐藏工具栏" && !toggle.Checked, "app icon menu offers hiding the toolbar");
+                Check(typeof(MainForm).GetField("tray", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(ui) == null,
+                    "tray icon stays absent unless hide-to-tray is enabled");
+                toggle.PerformClick();
+                Check(!toolbarControl.Visible && toggle.Text == "隐藏工具栏" && toggle.Checked, "app icon menu hides the toolbar");
+                Check(chromeStore.Read().ToolbarHidden, "toolbar hidden state is persisted");
+                toggle.PerformClick();
+                Check(toolbarControl.Visible && toggle.Text == "隐藏工具栏" && !toggle.Checked, "app icon menu restores the toolbar");
+                var handleAction = typeof(MainForm).GetMethod("HandleAction", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                handleAction.Invoke(ui, new object[] { TabAction.ToggleToolbar });
+                Check(!toolbarControl.Visible && toggle.Checked, "keyboard action hides the toolbar");
+                handleAction.Invoke(ui, new object[] { TabAction.ToggleToolbar });
+                Check(toolbarControl.Visible && !toggle.Checked, "keyboard action restores the toolbar");
                 var nativeEdges = new[]
                 {
                     (new Point(-1, ui.ClientSize.Height / 2), 10), (new Point(ui.ClientSize.Width + 1, ui.ClientSize.Height / 2), 11),
@@ -142,6 +158,22 @@ namespace AppTabs.Tests
                 Check(!(bool)typeof(MainForm).GetField("pendingRaise", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(ui)!, "closing background menu does not raise grouped windows");
                 Check(ui.Handle == handle, "maximize restore keeps host handle");
                 ui.Close();
+            }
+            var trayState = new AppState { HideToTray = true };
+            using (var trayUi = new MainForm(new FakeApi(), new RecoveryJournal(Path.Combine(testDirectory, "tray-recovery.json")),
+                new StateStore(Path.Combine(testDirectory, "tray-settings.json")), trayState, false))
+            {
+                trayUi.Location = new Point(-24000, -24000);
+                trayUi.Show(); Application.DoEvents();
+                var trayIcon = (NotifyIcon?)typeof(MainForm).GetField("tray", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(trayUi);
+                Check(trayIcon != null && trayIcon.Visible && trayUi.Visible, "hide-to-tray keeps the tray icon visible while the host is shown");
+                var closing = new FormClosingEventArgs(CloseReason.UserClosing, false);
+                typeof(MainForm).GetMethod("OnFormClosing", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(trayUi, new object[] { closing });
+                Check(closing.Cancel && !trayUi.Visible && !trayUi.IsDisposed, "user close hides to tray without exiting or detaching");
+                typeof(MainForm).GetField("forceExit", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(trayUi, true);
+                var exiting = new FormClosingEventArgs(CloseReason.UserClosing, false);
+                typeof(MainForm).GetMethod("OnFormClosing", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(trayUi, new object[] { exiting });
+                Check(!exiting.Cancel, "explicit exit bypasses hide-to-tray");
             }
             IconChecks();
         }

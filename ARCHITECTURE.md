@@ -130,9 +130,11 @@ Program.Main
 |---|---|---|
 | 设置两页 / 候选值 | `SettingsDialog`、`MainForm.OpenSettings` | 常规 / 快捷键；取消不发布 |
 | 热键注册 / 补偿 | `GlobalHotkey.Apply`、`SettingsCommit.Save` | 先注册新键再写盘；失败恢复旧键；回滚失败明确报告不可用 |
-| 标签快捷键映射 | `KeyboardHook.Resolve / OnKey / SetScope` | 菜单 / 模态期间停用；不接管、不写盘 |
+| 标签快捷键映射 | `KeyboardHook.Resolve / OnKey / SetScope` | `Ctrl+P` 搜索、`Ctrl+0` 末标签、`Ctrl+Shift+B` 工具栏；菜单 / 模态期间停用；不接管、不写盘 |
+| 工具栏显隐 | `MainForm.ToggleToolbar / SetToolbarVisible`、`appMenu` 的 `toggleToolbar` | 应用图标菜单与快捷键共用；`ToolbarHidden` 写 settings；隐藏后内容区增高要立即布局 |
 | 全局呼出 / 切后台 | `MainForm.WndProc` 的 `WM_HOTKEY`、`MainForm.ToggleHost` | 托盘与快捷键共用；切后台按设置最小化或隐藏到托盘 |
-| 托盘菜单 | `MainForm.ShowTrayIcon / HideTrayIcon` | 启动不创建；仅隐藏到托盘时按需显示，显示 / 加入 / 退出 |
+| 关闭 / 隐藏到托盘 | `MainForm.OnFormClosing`、`HideHostToTray`、`ExitApplication` | 仅 `UserClosing` 且 `HideToTray` 时隐藏；托盘 / 应用菜单退出置 `forceExit`；关机 / 注销放行 |
+| 托盘菜单 | `MainForm.ShowTrayIcon / HideTrayIcon / SyncTrayIcon` | 开启“隐藏到系统托盘”时常驻（显示 / 隐藏窗口都可见）；关闭设置后移除；菜单含显示 / 加入 / 退出 |
 
 ### 2.5 标签组 / 应用收藏（`MainForm.Library.cs`、`AppLibrary.cs`、`LibraryManagerDialog.cs`）
 
@@ -152,7 +154,7 @@ Program.Main
 | 单实例 | `Program.Main` 的 `Local\AppTabs.{SID}` mutex | 已有实例只提示，不抢窗口 |
 | 启动前恢复 | `Program.Main`、`OwnerIsRunning`、`TryClearAllMissing`、`Recover` | 未知状态保留记录；失败阻止启动 |
 | 看门狗握手 | `StartWatchdog`、`RunWatchdog` | 同 EXE `--watchdog`；PID + 启动时间核验 |
-| 退出 / 分离 | `MainForm.OnFormClosing`、`HostController.DetachAll` | 默认分离保留软件；失败取消退出 |
+| 退出 / 分离 | `MainForm.OnFormClosing`、`ExitApplication`、`HostController.DetachAll` | 关闭默认分离保留软件；`HideToTray` 时用户关闭改为隐藏，显式退出 / 关机才分离退出；失败取消退出 |
 | 日志轮转 | `Program.Log` | `%LOCALAPPDATA%\AppTabs\app.log`，约 2 MB 轮转 |
 
 ### 2.7 构建 / 打包 / 文档（`scripts/`、根目录 `*.bat`）
@@ -216,7 +218,7 @@ Program.Main
 |---|---|---|
 | 窗口身份 | `WindowIdentity` | HWND / PID / TID / 进程启动时间 / 映像路径 / 类名；所有外部窗口操作先匹配 |
 | 窗口快照 | `WindowSnapshot`（recovery v1） | 原样式、位置、父 / owner、可见性、HostHandle、模式、`FrameStripped`；JSON 长度 / 数量校验 |
-| 设置 | `AppState` / `StateStore`（settings.json v1） | 宿主位置、挂载偏好、热键候选、托盘、单窗口组、活动索引、`RecentJoinLimit` / `RecentApps` / `BorderlessGrouped`；原子写盘 |
+| 设置 | `AppState` / `StateStore`（settings.json v1） | 宿主位置、挂载偏好、热键候选、托盘、`ToolbarHidden`、单窗口组、活动索引、`RecentJoinLimit` / `RecentApps` / `BorderlessGrouped`；原子写盘 |
 | 标签组 / 收藏 | `AppLibrary` / `AppLibraryStore`（library.json v1） | 命名快照、收藏 exe；名称 / ID 唯一；100 收藏 / 50 组 / 每组 100 窗口；8 MB 上限 |
 | 恢复日志 | `RecoveryDocument`（recovery.json v1） | 宿主 PID + 启动时间 + 窗口快照；未知查询保留；写入失败不接管 |
 | 应用启动 | `ApplicationFavorite.ImagePath` | 本地绝对 `.exe`、无参数、`UseShellExecute=false`、不提权、不自动挂载 |
@@ -257,7 +259,9 @@ Program.Main
 - **最近应用菜单**：只列最近成功加入的应用，平铺不嵌套；只匹配当前已打开且未加入的窗口，不自动启动软件；多窗口时打开筛选后的选择器。
 - **分组无边框的边界**：目标仍是顶层 tool window，客户区自绘拖动、F11 等应用级操作无法完全阻止；需要强制输入 / 状态托管时用嵌入模式。
 - **状态消息位置**：不要恢复 `Dock=Bottom` 状态栏；`status` 标签放在工具栏空白处，错误详情用 tooltip 显示，避免再占 24px 内容高度。
-- **托盘图标按需显示**：启动和普通最小化都不创建托盘图标；只有勾选“隐藏到托盘”并由全局快捷键隐藏后才显示，`ShowHost` 后隐藏。不要恢复成常驻托盘。
+- **托盘图标与设置**：`HideToTray` 开启时托盘图标常驻（启动、窗口显示、隐藏期间都可见），关闭设置后移除；`SyncTrayIcon` 在 OnReady / 保存设置 / 呼出窗口后统一同步。不要恢复成无条件常驻，也不要在 `ShowHost` 里强行隐藏。
+- **工具栏显隐**：状态存 `AppState.ToolbarHidden`，菜单勾选状态与 `Ctrl+Shift+B` 共用 `SetToolbarVisible`；不要用 `Control.Visible` 反推状态（窗口未显示时恒为 false）；切换后调用 `LayoutActiveNow` 让活动窗口跟上内容区高度。
+- **关闭到托盘**：只有 `CloseReason.UserClosing` + `HideToTray` 才拦截为 `SetActiveVisible(false) → Hide → ShowTrayIcon`；托盘 / 应用菜单退出必须置 `forceExit` 再 `Close()`，Windows 关机 / 注销不能拦截。隐藏不分离窗口、不触发看门狗；关闭按钮 tooltip 随设置切换。
 - **兼容分组 z-order**：分组窗口是独立顶层窗口，点击宿主会让系统把宿主抬到它上面，`content` 背景（Surface）会露出一帧；`MainForm.Activated` 必须立即 `RaiseActive`（`SWP_NOACTIVATE` 抬回），不能只等 40ms 的布局定时器。
 - **库坏文件**：读取 / 验证失败要保留原文件并禁止覆盖；空库不能作为 fallback 写回。
 - **热键补偿不是事务**：`GlobalHotkey.Apply` 会先注销旧键；新键失败要恢复旧键，旧键恢复也失败时明确提示“当前不可用”。

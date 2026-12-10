@@ -15,10 +15,11 @@ namespace AppTabs.App
         private readonly Dictionary<ContextMenuStrip, Action> menuCleanups = new Dictionary<ContextMenuStrip, Action>();
         private readonly HashSet<ContextMenuStrip> closedMenus = new HashSet<ContextMenuStrip>();
         private Panel chrome = null!, toolbar = null!, captionButtons = null!;
-        private IconButton brand = null!, maximizeButton = null!, join = null!, windowGroup = null!, search = null!;
+        private IconButton brand = null!, maximizeButton = null!, join = null!, windowGroup = null!, search = null!, closeButton = null!;
+        private readonly ToolStripMenuItem toggleToolbar = new ToolStripMenuItem("隐藏工具栏") { Name = "toggleToolbar" };
         private ToolbarDivider toolbarDivider = null!;
         private Icon? applicationIcon, brandIcon, welcomeIcon;
-        private bool nativeMenuOpen, layingOutChrome;
+        private bool nativeMenuOpen, layingOutChrome, toolbarVisible = true;
         private bool lastZoomed;
         private const int TopResizeBandLogical = 3;
         private int ChromePixels(int logical) => Theme.Pixels(DeviceDpi, logical);
@@ -27,16 +28,22 @@ namespace AppTabs.App
         {
             chrome = new ChromePanel { Name = "chrome", Dock = DockStyle.Top, BackColor = Theme.Chrome, Height = 36 };
             captionButtons = new ChromePanel { Name = "captionButtons", Dock = DockStyle.Right, BackColor = Theme.Chrome, Width = 126 };
-            brand = new IconButton(UiGlyph.App, "AppTabs · 设置 / 关于") { Name = "brand", Dock = DockStyle.Left, Width = 36, ChromeTopEdge = true };
+            brand = new IconButton(UiGlyph.App, "AppTabs · 设置 / 关于 / 退出") { Name = "brand", Dock = DockStyle.Left, Width = 36, ChromeTopEdge = true };
             var minimize = new IconButton(UiGlyph.Minimize, "最小化") { Name = "minimize", Caption = true, ChromeTopEdge = true };
             maximizeButton = new IconButton(UiGlyph.Maximize, "最大化 / 还原") { Name = "maximize", Caption = true, ChromeTopEdge = true };
-            var close = new IconButton(UiGlyph.Close, "退出并保留所有软件") { Name = "close", Caption = true, ChromeTopEdge = true };
+            var close = closeButton = new IconButton(UiGlyph.Close, "退出并保留所有软件") { Name = "close", Caption = true, ChromeTopEdge = true };
             captionButtons.Controls.AddRange(new Control[] { minimize, maximizeButton, close });
             minimize.Click += (_, __) => WindowState = FormWindowState.Minimized;
             maximizeButton.Click += (_, __) => ToggleMaximize();
-            close.Click += (_, __) => Close(); // Always uses OnFormClosing / DetachAll; failure cancels exit.
+            close.Click += (_, __) => Close(); // OnFormClosing hides to tray or exits; failure cancels exit.
+            appMenu.Items.Add(toggleToolbar);
+            appMenu.Items.Add(new ToolStripSeparator());
             appMenu.Items.Add("设置…", null, (_, __) => Queue(OpenSettings));
             appMenu.Items.Add("关于 AppTabs…", null, (_, __) => Queue(OpenAbout));
+            appMenu.Items.Add(new ToolStripSeparator());
+            appMenu.Items.Add("退出并保留所有软件…", null, (_, __) => QueueAfterMenu(ExitApplication));
+            appMenu.ShowCheckMargin = true;
+            toggleToolbar.Click += (_, __) => ToggleToolbar();
             brand.Click += (_, __) => ShowChromeMenu(appMenu, brand);
             tabs.Dock = DockStyle.Fill; tabs.BackColor = Theme.Chrome;
             tabs.ChromeMouseDown += e => ChromeMouseDown(tabs, e);
@@ -47,7 +54,7 @@ namespace AppTabs.App
             join = new IconButton(UiGlyph.AddWindow, "加入窗口…") { Name = "join", Primary = true };
             toolbarDivider = new ToolbarDivider { Name = "toolbarDivider" };
             windowGroup = new IconButton(UiGlyph.WindowGroup, "窗口组 · 标签组 / 应用收藏") { Name = "windowGroup" };
-            search = new IconButton(UiGlyph.Search, "搜索标签 · Ctrl+F") { Name = "search" };
+            search = new IconButton(UiGlyph.Search, "搜索标签 · Ctrl+P") { Name = "search" };
             toolbar.Controls.Add(status);
             toolbar.Controls.AddRange(new Control[] { join, detach, toolbarDivider, windowGroup, search });
             join.Click += (_, __) => ShowAddWindowsMenu();
@@ -56,6 +63,7 @@ namespace AppTabs.App
             groupMenu.Items.AddRange(new ToolStripItem[] { saveGroup, restoreGroup });
             foreach (var button in new[] { brand, minimize, maximizeButton, close, join, detach, windowGroup, search })
                 chromeTips.SetToolTip(button, button.AccessibleName);
+            SyncCloseTooltip();
             Controls.Add(toolbar); Controls.Add(chrome);
             toolbar.Layout += (_, __) => LayoutToolbar();
             captionButtons.Layout += (_, __) => LayoutCaptionButtons();
@@ -111,6 +119,37 @@ namespace AppTabs.App
             search.Bounds = new Rectangle(Math.Max(0, toolbar.Width - ChromePixels(6) - width), y, width, height);
             int statusLeft = x + ChromePixels(8), statusRight = Math.Max(statusLeft, search.Left - ChromePixels(8));
             status.Bounds = new Rectangle(statusLeft, 0, statusRight - statusLeft, toolbar.Height);
+        }
+        private void ToggleToolbar() => SetToolbarVisible(!toolbarVisible, true);
+        private void SyncCloseTooltip()
+        {
+            if (closeButton == null) return;
+            closeButton.AccessibleName = state.HideToTray ? "隐藏到系统托盘（不退出）" : "退出并保留所有软件";
+            chromeTips.SetToolTip(closeButton, closeButton.AccessibleName);
+        }
+        private void SetToolbarVisible(bool visible, bool persist)
+        {
+            if (exiting) return;
+            toolbarVisible = visible;
+            toolbar.Visible = visible;
+            toggleToolbar.Checked = !visible;
+            if (persist)
+            {
+                var candidate = CaptureState();
+                candidate.ToolbarHidden = !visible;
+                try
+                {
+                    stateStore.Save(candidate); state = candidate;
+                    SetStatus(visible ? "工具栏已显示。" : "工具栏已隐藏；可从应用图标菜单或 Ctrl+Shift+B 恢复。");
+                }
+                catch (Exception error)
+                {
+                    // Keep the runtime state even if persistence failed; the next save retries it.
+                    state.ToolbarHidden = !visible;
+                    SetStatus("工具栏状态保存失败：" + error.Message);
+                }
+            }
+            try { LayoutActiveNow(); } catch (Exception error) { SetStatus(error.Message); }
         }
         private void ToggleMaximize()
         {

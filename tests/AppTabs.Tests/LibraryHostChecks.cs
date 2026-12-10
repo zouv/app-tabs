@@ -35,7 +35,11 @@ namespace AppTabs.Tests
                 var hostHandle = ui.Handle;
                 Check(ui.Controls.Find("mode", true).Length == 0 && ui.Controls.Find("settings", true).Length == 0, "toolbar removes settings and attach mode controls");
                 var appMenu = (System.Windows.Forms.ContextMenuStrip)typeof(MainForm).GetField("appMenu", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(ui)!;
-                Check(appMenu.Items.Count == 2 && appMenu.Items[0].Text.StartsWith("设置") && appMenu.Items[1].Text.StartsWith("关于"), "brand menu exposes settings and about");
+                var appItems = appMenu.Items.OfType<System.Windows.Forms.ToolStripMenuItem>().ToArray();
+                Check(appItems.Length == 4 && appItems[0].Name == "toggleToolbar" && appItems[0].Text == "隐藏工具栏" &&
+                    !appItems[0].Checked && appItems[1].Text.StartsWith("设置") && appItems[2].Text.StartsWith("关于") &&
+                    appItems[3].Text.StartsWith("退出并保留所有软件"),
+                    "brand menu leads with an unchecked toolbar toggle, then settings, about and explicit exit");
                 using (var canceled = new System.Windows.Forms.ContextMenuStrip())
                 {
                     canceled.Items.Add("cancelled"); canceled.Opening += (_, e) => e.Cancel = true;
