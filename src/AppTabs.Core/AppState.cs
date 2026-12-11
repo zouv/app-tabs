@@ -45,6 +45,7 @@ namespace AppTabs.Core
     [DataContract]
     public sealed class AppState
     {
+        public const string DefaultHotkey = "Ctrl+Alt+Space";
         [DataMember] public int Version { get; set; } = 1;
         [DataMember] public int X { get; set; } = 160;
         [DataMember] public int Y { get; set; } = 100;
@@ -53,8 +54,10 @@ namespace AppTabs.Core
         [DataMember] public bool Maximized { get; set; }
         [DataMember] public AttachPreference Preference { get; set; }
         [DataMember] public int HotkeyChoice { get; set; }
+        [DataMember] public string? Hotkey { get; set; } = DefaultHotkey;
         [DataMember] public bool HideToTray { get; set; }
         [DataMember] public bool ToolbarHidden { get; set; }
+        [DataMember] public bool MiniMode { get; set; }
         [DataMember] public int RecentJoinLimit { get; set; } = RecentAppsPolicy.DefaultLimit;
         [DataMember] public List<RecentApp> RecentApps { get; set; } = new List<RecentApp>();
         [DataMember] public bool? BorderlessGrouped { get; set; }
@@ -64,11 +67,18 @@ namespace AppTabs.Core
         public AppState Copy() => new AppState
         {
             Version = Version, X = X, Y = Y, Width = Width, Height = Height, Maximized = Maximized,
-            Preference = Preference, HotkeyChoice = HotkeyChoice, HideToTray = HideToTray,
-            ToolbarHidden = ToolbarHidden,
+            Preference = Preference, HotkeyChoice = HotkeyChoice, Hotkey = Hotkey, HideToTray = HideToTray,
+            ToolbarHidden = ToolbarHidden, MiniMode = MiniMode,
             RecentJoinLimit = RecentJoinLimit, RecentApps = RecentApps.Select(app => app.Copy()).ToList(),
             BorderlessGrouped = BorderlessGrouped,
             Group = Group.Select(window => window.Copy()).ToList(), ActiveIndex = ActiveIndex
+        };
+        public static string HotkeyFromLegacyChoice(int choice) => choice switch
+        {
+            0 => DefaultHotkey,
+            1 => "Ctrl+Alt+A",
+            2 => "Ctrl+Alt+F12",
+            _ => ""
         };
     }
 
@@ -87,6 +97,14 @@ namespace AppTabs.Core
                     !Enum.IsDefined(typeof(AttachPreference), result.Preference) || result.HotkeyChoice < 0 || result.HotkeyChoice > 3)
                     throw new InvalidDataException("设置文件格式无效，原文件未覆盖。");
                 // New fields may be absent in older settings files; DataContract leaves them at 0/null.
+                if (result.Hotkey == null) result.Hotkey = AppState.HotkeyFromLegacyChoice(result.HotkeyChoice);
+                if (result.Hotkey.Length > 64) throw new InvalidDataException("全局快捷键格式无效，原文件未覆盖。");
+                if (result.Hotkey.Length > 0)
+                {
+                    var definition = HotkeyDefinition.Parse(result.Hotkey);
+                    if (!definition.IsValid) throw new InvalidDataException("全局快捷键格式无效，原文件未覆盖。");
+                    result.Hotkey = definition.ToString();
+                }
                 if (result.RecentApps == null) result.RecentApps = new List<RecentApp>();
                 if (result.RecentJoinLimit == 0) result.RecentJoinLimit = RecentAppsPolicy.DefaultLimit;
                 if (result.RecentJoinLimit < RecentAppsPolicy.MinimumLimit || result.RecentJoinLimit > RecentAppsPolicy.MaximumLimit ||

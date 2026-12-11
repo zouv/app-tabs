@@ -6,7 +6,7 @@ namespace AppTabs.App
 {
     public enum TabAction
     {
-        Next, Previous, Detach, Search, ToggleToolbar,
+        Next, Previous, Detach, Search, ToggleToolbar, ToggleMiniMode,
         First, Second, Third, Fourth, Fifth, Sixth, Seventh, Eighth, Ninth, Last
     }
 
@@ -36,6 +36,7 @@ namespace AppTabs.App
             if (!shift && key == Keys.W) return TabAction.Detach;
             if (!shift && key == Keys.P) return TabAction.Search;
             if (shift && key == Keys.B) return TabAction.ToggleToolbar;
+            if (shift && key == Keys.M) return TabAction.ToggleMiniMode;
             if (!shift && key == Keys.D0) return TabAction.Last;
             if (!shift && key >= Keys.D1 && key <= Keys.D9) return (TabAction)((int)TabAction.First + (int)key - (int)Keys.D1);
             return null;

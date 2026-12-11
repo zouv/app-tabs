@@ -10,19 +10,27 @@ namespace AppTabs.App
     public sealed partial class MainForm
     {
         private readonly ToolTip chromeTips = new ToolTip { AutoPopDelay = 7000, InitialDelay = 400, ReshowDelay = 100, ShowAlways = true };
-        private readonly ContextMenuStrip groupMenu = new ContextMenuStrip { Name = "groupMenu", ShowImageMargin = false };
+        private readonly ContextMenuStrip groupMenu = new ContextMenuStrip { Name = "groupMenu", ShowImageMargin = false, ShowItemToolTips = true };
         private readonly ContextMenuStrip appMenu = new ContextMenuStrip { Name = "appMenu", ShowImageMargin = false };
         private readonly Dictionary<ContextMenuStrip, Action> menuCleanups = new Dictionary<ContextMenuStrip, Action>();
         private readonly HashSet<ContextMenuStrip> closedMenus = new HashSet<ContextMenuStrip>();
         private Panel chrome = null!, toolbar = null!, captionButtons = null!;
         private IconButton brand = null!, maximizeButton = null!, join = null!, windowGroup = null!, search = null!, closeButton = null!;
         private readonly ToolStripMenuItem toggleToolbar = new ToolStripMenuItem("隐藏工具栏") { Name = "toggleToolbar" };
+        private readonly ToolStripMenuItem miniMode = new ToolStripMenuItem("Mini 模式") { Name = "miniMode" };
         private ToolbarDivider toolbarDivider = null!;
         private Icon? applicationIcon, brandIcon, welcomeIcon;
-        private bool nativeMenuOpen, layingOutChrome, toolbarVisible = true;
+        private bool nativeMenuOpen, layingOutChrome, toolbarVisible = true, miniModeEnabled;
         private bool lastZoomed;
         private const int TopResizeBandLogical = 3;
         private int ChromePixels(int logical) => Theme.Pixels(DeviceDpi, logical);
+        private int ChromeHeight => ChromePixels(miniModeEnabled ? 20 : 36);
+        private int BrandWidth => ChromePixels(miniModeEnabled ? 20 : 36);
+        private int CaptionButtonLogical => miniModeEnabled ? 30 : 42;
+        private int ToolbarHeight => ChromePixels(miniModeEnabled ? 20 : 36);
+        private int ToolbarButtonWidth => ChromePixels(miniModeEnabled ? 24 : 32);
+        private int ToolbarButtonHeight => ChromePixels(miniModeEnabled ? 18 : 30);
+        private int ToolbarY => ChromePixels(miniModeEnabled ? 1 : 3);
 
         private void InitializeChrome()
         {
@@ -36,6 +44,7 @@ namespace AppTabs.App
             minimize.Click += (_, __) => WindowState = FormWindowState.Minimized;
             maximizeButton.Click += (_, __) => ToggleMaximize();
             close.Click += (_, __) => Close(); // OnFormClosing hides to tray or exits; failure cancels exit.
+            appMenu.Items.Add(miniMode);
             appMenu.Items.Add(toggleToolbar);
             appMenu.Items.Add(new ToolStripSeparator());
             appMenu.Items.Add("设置…", null, (_, __) => Queue(OpenSettings));
@@ -43,6 +52,7 @@ namespace AppTabs.App
             appMenu.Items.Add(new ToolStripSeparator());
             appMenu.Items.Add("退出并保留所有软件…", null, (_, __) => QueueAfterMenu(ExitApplication));
             appMenu.ShowCheckMargin = true;
+            miniMode.Click += (_, __) => ToggleMiniMode();
             toggleToolbar.Click += (_, __) => ToggleToolbar();
             brand.Click += (_, __) => ShowChromeMenu(appMenu, brand);
             tabs.Dock = DockStyle.Fill; tabs.BackColor = Theme.Chrome;
@@ -53,14 +63,13 @@ namespace AppTabs.App
             toolbar = new Panel { Name = "toolbar", Dock = DockStyle.Top, Height = 36, BackColor = Theme.Toolbar };
             join = new IconButton(UiGlyph.AddWindow, "加入窗口…") { Name = "join", Primary = true };
             toolbarDivider = new ToolbarDivider { Name = "toolbarDivider" };
-            windowGroup = new IconButton(UiGlyph.WindowGroup, "窗口组 · 标签组 / 应用收藏") { Name = "windowGroup" };
+            windowGroup = new IconButton(UiGlyph.WindowGroup, "收藏与标签组…") { Name = "windowGroup" };
             search = new IconButton(UiGlyph.Search, "搜索标签 · Ctrl+P") { Name = "search" };
             toolbar.Controls.Add(status);
             toolbar.Controls.AddRange(new Control[] { join, detach, toolbarDivider, windowGroup, search });
             join.Click += (_, __) => ShowAddWindowsMenu();
             search.Click += (_, __) => SearchTabs();
             windowGroup.Click += (_, __) => { RebuildLibraryMenu(); ShowChromeMenu(groupMenu, windowGroup); };
-            groupMenu.Items.AddRange(new ToolStripItem[] { saveGroup, restoreGroup });
             foreach (var button in new[] { brand, minimize, maximizeButton, close, join, detach, windowGroup, search })
                 chromeTips.SetToolTip(button, button.AccessibleName);
             SyncCloseTooltip();
@@ -90,10 +99,14 @@ namespace AppTabs.App
             SuspendLayout();
             try
             {
-                chrome.Height = ChromePixels(36); toolbar.Height = ChromePixels(36);
-                brand.Width = ChromePixels(36); captionButtons.Width = ChromePixels(126);
+                chrome.Height = ChromeHeight; toolbar.Height = ToolbarHeight;
+                brand.Width = BrandWidth; captionButtons.Width = ChromePixels(CaptionButtonLogical * 3);
+                brand.Compact = miniModeEnabled;
+                foreach (Control control in captionButtons.Controls) if (control is IconButton button) button.Compact = miniModeEnabled;
+                foreach (var button in new[] { join, detach, windowGroup, search }) button.Compact = miniModeEnabled;
+                toolbarDivider.Compact = miniModeEnabled; tabs.Compact = miniModeEnabled;
                 brandIcon?.Dispose(); welcomeIcon?.Dispose();
-                brandIcon = AppIcon.Load(Math.Min(256, ChromePixels(24))); welcomeIcon = AppIcon.Load(Math.Min(256, ChromePixels(48)));
+                brandIcon = AppIcon.Load(Math.Min(256, ChromePixels(miniModeEnabled ? 16 : 24))); welcomeIcon = AppIcon.Load(Math.Min(256, ChromePixels(48)));
                 brand.ApplicationIcon = brandIcon; brand.Invalidate(); content.Invalidate();
                 LayoutCaptionButtons(); LayoutToolbar();
                 SyncTopResizeBand();
@@ -102,25 +115,49 @@ namespace AppTabs.App
         }
         private void LayoutCaptionButtons()
         {
-            int height = ChromePixels(36);
+            int height = ChromeHeight;
             for (int i = 0; i < captionButtons.Controls.Count; i++)
             {
-                int left = i == 0 ? 0 : ChromePixels(i * 42), right = ChromePixels((i + 1) * 42);
+                int left = i == 0 ? 0 : ChromePixels(i * CaptionButtonLogical), right = ChromePixels((i + 1) * CaptionButtonLogical);
                 captionButtons.Controls[i].Bounds = new Rectangle(left, 0, right - left, height);
             }
         }
         private void LayoutToolbar()
         {
-            int x = ChromePixels(6), y = ChromePixels(3), width = ChromePixels(32), height = ChromePixels(30);
-            join.Bounds = new Rectangle(x, y, width, height); x += width + ChromePixels(2);
+            int x = ChromePixels(miniModeEnabled ? 4 : 6), y = ToolbarY, width = ToolbarButtonWidth, height = ToolbarButtonHeight;
+            join.Bounds = new Rectangle(x, y, width, height); x += width + ChromePixels(miniModeEnabled ? 1 : 2);
             detach.Bounds = new Rectangle(x, y, width, height); x += width;
-            toolbarDivider.Bounds = new Rectangle(x, 0, ChromePixels(14), toolbar.Height); x += toolbarDivider.Width;
+            toolbarDivider.Bounds = new Rectangle(x, 0, ChromePixels(miniModeEnabled ? 8 : 14), toolbar.Height); x += toolbarDivider.Width;
             windowGroup.Bounds = new Rectangle(x, y, width, height); x += width;
-            search.Bounds = new Rectangle(Math.Max(0, toolbar.Width - ChromePixels(6) - width), y, width, height);
-            int statusLeft = x + ChromePixels(8), statusRight = Math.Max(statusLeft, search.Left - ChromePixels(8));
+            search.Bounds = new Rectangle(Math.Max(0, toolbar.Width - ChromePixels(miniModeEnabled ? 4 : 6) - width), y, width, height);
+            int statusLeft = x + ChromePixels(miniModeEnabled ? 5 : 8), statusRight = Math.Max(statusLeft, search.Left - ChromePixels(miniModeEnabled ? 5 : 8));
             status.Bounds = new Rectangle(statusLeft, 0, statusRight - statusLeft, toolbar.Height);
         }
         private void ToggleToolbar() => SetToolbarVisible(!toolbarVisible, true);
+        private void ToggleMiniMode() => SetMiniMode(!miniModeEnabled, true);
+        private void SetMiniMode(bool enabled, bool persist)
+        {
+            if (exiting) return;
+            miniModeEnabled = enabled;
+            miniMode.Checked = enabled;
+            SyncChromeMetrics();
+            if (persist)
+            {
+                var candidate = CaptureState();
+                candidate.MiniMode = enabled;
+                try
+                {
+                    stateStore.Save(candidate); state = candidate;
+                    SetStatus(enabled ? "Mini 模式已开启。" : "Mini 模式已关闭。");
+                }
+                catch (Exception error)
+                {
+                    state.MiniMode = enabled;
+                    SetStatus("Mini 模式状态保存失败：" + error.Message);
+                }
+            }
+            try { LayoutActiveNow(); } catch (Exception error) { SetStatus(error.Message); }
+        }
         private void SyncCloseTooltip()
         {
             if (closeButton == null) return;
@@ -261,8 +298,8 @@ namespace AppTabs.App
                 layingOutChrome = true;
                 try
                 {
-                    chrome.Height = ChromePixels(36); toolbar.Height = ChromePixels(36);
-                    brand.Width = ChromePixels(36); captionButtons.Width = ChromePixels(126);
+                    chrome.Height = ChromeHeight; toolbar.Height = ToolbarHeight;
+                    brand.Width = BrandWidth; captionButtons.Width = ChromePixels(CaptionButtonLogical * 3);
                     LayoutCaptionButtons(); LayoutToolbar();
                 }
                 finally { layingOutChrome = false; }
@@ -276,6 +313,8 @@ namespace AppTabs.App
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
+            // A second launch finds this handle by property and asks it to come to the front.
+            NativeUi.SetProp(Handle, NativeUi.HostWindowProperty, new IntPtr(1));
             // Never change FormBorderStyle after handle creation: hosted windows depend on this HWND.
             lastZoomed = NativeUi.IsZoomed(Handle);
             if (chrome != null) SyncChromeMetrics();

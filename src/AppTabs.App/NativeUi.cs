@@ -1,6 +1,7 @@
 using System;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
+using AppTabs.Core;
 
 namespace AppTabs.App
 {
@@ -13,6 +14,17 @@ namespace AppTabs.App
         [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] internal static extern bool IsWindowVisible(IntPtr window);
         [DllImport("user32.dll", SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)] internal static extern bool RegisterHotKey(IntPtr window, int id, uint modifiers, uint key);
         [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] internal static extern bool UnregisterHotKey(IntPtr window, int id);
+        [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] internal static extern bool EnumWindows(EnumWindowsCallback callback, IntPtr parameter);
+        [DllImport("user32.dll")] internal static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)] internal static extern bool SetProp(IntPtr window, string name, IntPtr value);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] internal static extern IntPtr GetProp(IntPtr window, string name);
+        [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] internal static extern bool AllowSetForegroundWindow(uint processId);
+        [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] internal static extern bool IsIconic(IntPtr window);
+        [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] internal static extern bool ShowWindow(IntPtr window, int command);
+        internal delegate bool EnumWindowsCallback(IntPtr window, IntPtr parameter);
+        internal const string HostWindowProperty = "AppTabs.HostWindow.v1";
+        internal const int WmAppActivateHost = 0x8000 + 0x41;
 
         internal const int WmNcCalcSize = 0x83, WmNcHitTest = 0x84, WmNcActivate = 0x86, WmNcLButtonDown = 0xA1;
         internal const int WmGetMinMaxInfo = 0x24, WmSysCommand = 0x112, WmEnterMenuLoop = 0x211, WmExitMenuLoop = 0x212;
@@ -40,12 +52,19 @@ namespace AppTabs.App
         public const int Id = 0x4154;
         public bool Registered => registered;
         public GlobalHotkey(IntPtr host) { this.host = host; }
-        public void Apply(int choice)
+        public void Apply(string? hotkey)
         {
             Dispose();
-            if (choice == 3) return;
-            uint key = choice == 0 ? 0x20u : choice == 1 ? 0x41u : 0x7Bu;
-            if (!NativeUi.RegisterHotKey(host, Id, 0x4003, key))
+            if (string.IsNullOrWhiteSpace(hotkey)) return;
+            var definition = HotkeyDefinition.Parse(hotkey);
+            if (!definition.IsValid)
+                throw new InvalidOperationException("全局快捷键需要至少一个修饰键和一个有效按键。");
+            uint modifiers = 0x4000; // MOD_NOREPEAT
+            if (definition.Modifiers.HasFlag(HotkeyModifiers.Alt)) modifiers |= 0x0001;
+            if (definition.Modifiers.HasFlag(HotkeyModifiers.Control)) modifiers |= 0x0002;
+            if (definition.Modifiers.HasFlag(HotkeyModifiers.Shift)) modifiers |= 0x0004;
+            if (definition.Modifiers.HasFlag(HotkeyModifiers.Win)) modifiers |= 0x0008;
+            if (!NativeUi.RegisterHotKey(host, Id, modifiers, (uint)definition.VirtualKey))
                 throw new Win32Exception(Marshal.GetLastWin32Error(), "全局快捷键已被占用，请在设置中更换。");
             registered = true;
         }

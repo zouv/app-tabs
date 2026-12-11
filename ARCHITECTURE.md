@@ -37,7 +37,7 @@ Program.Main
 | 窗口选择 / 加入窗口 | `WindowPicker.cs`、`WindowEligibility.cs`、`NativeWindowApi.DiscoverWindows / ValidateAttach`、`MainForm.JoinWindow` | 恢复 / 打包细节 | §2.1 |
 | 布局 / 切换 / 分离 | `HostController.cs`、`NativeWindowApi.Layout / Show / Restore`、`MainForm.Select / Detach` | 标签组 / 设置 UI | §2.2 |
 | 标题栏 / 页签 / 弹窗 | `MainForm.Chrome.cs`、`TabBar.cs`、`ChromeControls.cs`、`DialogChrome.cs`、`Dialogs.cs`、`SettingsDialog.cs`、`AboutDialog.cs`、`WindowPicker.cs` | Core 的恢复 / 状态存储 | §2.3 |
-| 设置 / 快捷键 / 托盘 | `SettingsDialog.cs`、`SettingsCommit.cs`、`KeyboardHook.cs`、`NativeUi.cs` 的 `GlobalHotkey`、`MainForm.OnReady` | 标签组 / 打包 | §2.4 |
+| 设置 / 快捷键 / 托盘 | `SettingsDialog.cs`、`SettingsControls.cs`、`SettingsCommit.cs`、`KeyboardHook.cs`、`HotkeyDefinition.cs`、`NativeUi.cs` 的 `GlobalHotkey`、`MainForm.OnReady` | 标签组 / 打包 | §2.4 |
 | 标签组 / 应用收藏 | `MainForm.Library.cs`、`AppLibrary.cs`、`LibraryManagerDialog.cs`、`ApplicationLauncher.cs`、`GroupMatching.Match` | UI chrome 细节 | §2.5 |
 | 启动 / 恢复 / 看门狗 | `Program.cs`、`RecoveryJournal.cs`、`HostController.Detach / DetachAll` | 标签组 / 设置 UI | §2.6 |
 | 构建 / 打包 / 文档 | `scripts/*.ps1`、根目录 `*.bat`、`README.md`、`docs/`、`check-docs.sh` | `src/`、`tests/` | §6 |
@@ -59,13 +59,15 @@ Program.Main
 | `TabManagementPolicy.cs` | 标题规范化、拖动阈值 / 插入索引、后继标签纯策略 | 改标签排序 / 选择规则 |
 | `WindowEligibility.cs` | 过滤系统窗口、Elevation / 兼容性判断 | 改“哪些窗口可加入” |
 | `RestorePresentation.cs` / `WindowDiagnostics.cs` / `WindowClosing.cs` | 还原后的显示修正、诊断、单窗口关闭请求 | 改还原呈现 / 关闭行为 |
-| `src/AppTabs.App/Program.cs` | 单实例、启动恢复、看门狗启动 / 运行、诊断日志 | 改启动流程 / 看门狗 |
-| `MainForm.cs` | 主窗生命周期、加入 / 选择 / 分离 / 退出、内容布局、欢迎页、托盘按需显示 | 改宿主行为 / 欢迎页 |
+| `src/AppTabs.App/Program.cs` | 单实例（二次启动激活已有宿主）、启动恢复、看门狗启动 / 运行、诊断日志 | 改启动流程 / 看门狗 |
+| `MainForm.cs` | 主窗生命周期、加入 / 选择 / 分离 / 退出、内容布局、欢迎页、关闭到托盘 / 托盘同步 | 改宿主行为 / 欢迎页 |
 | `MainForm.Chrome.cs` | 两行 chrome、菜单作用域、原生边框消息、最大化工作区 | 改标题栏 / 菜单 / 边框 |
 | `MainForm.Library.cs` | 单组保存 / 恢复、命名组、收藏菜单、管理页提交 | 改标签组 / 收藏编排 |
 | `TabBar.cs` | 单行页签绘制、命中、拖拽排序、溢出滚动、关闭反馈 | 改页签视觉 / 手势 |
 | `ChromeControls.cs` / `Theme.cs` | 矢量图标按钮、工具栏分隔、颜色与 DPI 像素 | 改图标 / 控件样式 |
 | `DialogChrome.cs` / `Dialogs.cs` / `SettingsDialog.cs` / `AboutDialog.cs` / `WindowPicker.cs` | 共享圆角弹窗、搜索 / 改名、设置、关于、加入窗口 | 改对话框 / 选择器 |
+| `SettingsControls.cs` | 设置页侧栏按钮、统一字段框 / 下拉选择器 / 复选框、快捷键捕获框 | 改设置控件样式 |
+| `HotkeyDefinition.cs` | 全局快捷键字符串解析 / 格式化、修饰符与虚拟键映射 | 改全局快捷键规则 |
 | `SettingsCommit.cs` / `NativeUi.cs` | 设置候选提交、热键补偿、Win32 常量 / 系统菜单 / DPI 边框 | 改设置保存 / 原生 UI |
 | `ApplicationLauncher.cs` / `AppIcon.cs` | 收藏 exe 的显式启动、嵌入 ICO 加载 | 改启动方式 / 图标 |
 | `KeyboardHook.cs` | 标签快捷键解析与前台范围判断 | 改键盘映射 |
@@ -114,7 +116,7 @@ Program.Main
 
 | 我要改的东西 | 关键函数 / 锚点 | 备注 |
 |---|---|---|
-| 标题栏布局 / 高度 / 图标 | `MainForm.InitializeChrome / SyncChromeMetrics / LayoutCaptionButtons / LayoutToolbar` | DPI 逻辑像素；不重建宿主 HWND |
+| 标题栏布局 / 高度 / 图标 | `MainForm.InitializeChrome / SyncChromeMetrics / LayoutCaptionButtons / LayoutToolbar`、`ChromeHeight / BrandWidth / CaptionButtonLogical / ToolbarHeight` | DPI 逻辑像素；Mini 模式标题栏与工具栏 20px / 按钮 30×20 / 品牌 20px；不重建宿主 HWND |
 | 无 caption 的原生边框 | `CreateParams`、`ProcessChromeMessage` 的 `WM_NCCALCSIZE / WM_NCHITTEST / WM_GETMINMAXINFO`、`SyncTopResizeBand` | 原生 side / bottom thick frame 留作宽缩放命中区；顶部 3px Padding 缩放带；最大化按工作区收敛 |
 | 空白拖窗 / 双击最大化 | `ChromeMouseDown` | 顶部 4px 优先缩放；空白 `HTCLIENT` → `HTCAPTION` |
 | 品牌 / 组菜单作用域 | `ShowChromeMenu / QueueMenuCleanup / ReleaseClosedMenus` | 关闭栈返回后释放 scope；后台关闭不抬分组窗口 |
@@ -128,9 +130,9 @@ Program.Main
 
 | 我要改的东西 | 关键函数 / 锚点 | 备注 |
 |---|---|---|
-| 设置两页 / 候选值 | `SettingsDialog`、`MainForm.OpenSettings` | 常规 / 快捷键；取消不发布 |
-| 热键注册 / 补偿 | `GlobalHotkey.Apply`、`SettingsCommit.Save` | 先注册新键再写盘；失败恢复旧键；回滚失败明确报告不可用 |
-| 标签快捷键映射 | `KeyboardHook.Resolve / OnKey / SetScope` | `Ctrl+P` 搜索、`Ctrl+0` 末标签、`Ctrl+Shift+B` 工具栏；菜单 / 模态期间停用；不接管、不写盘 |
+| 设置三页 / 候选值 | `SettingsDialog`、`MainForm.OpenSettings` | 常规 / 标签栏 / 快捷键；侧栏 `SidebarButton` + 图标；`FieldHost` / `ThemedSelect` / `ThemedCheckBox` 统一控件；取消不发布 |
+| 热键注册 / 补偿 | `GlobalHotkey.Apply`、`SettingsCommit.Save`、`HotkeyDefinition.Parse` | 自定义字符串先注册新键再写盘；失败恢复旧键；回滚失败明确报告不可用 |
+| 标签快捷键映射 | `KeyboardHook.Resolve / OnKey / SetScope` | `Ctrl+P` 搜索、`Ctrl+0` 末标签、`Ctrl+Shift+B` 工具栏、`Ctrl+Shift+M` Mini 模式；菜单 / 模态期间停用；不接管、不写盘 |
 | 工具栏显隐 | `MainForm.ToggleToolbar / SetToolbarVisible`、`appMenu` 的 `toggleToolbar` | 应用图标菜单与快捷键共用；`ToolbarHidden` 写 settings；隐藏后内容区增高要立即布局 |
 | 全局呼出 / 切后台 | `MainForm.WndProc` 的 `WM_HOTKEY`、`MainForm.ToggleHost` | 托盘与快捷键共用；切后台按设置最小化或隐藏到托盘 |
 | 关闭 / 隐藏到托盘 | `MainForm.OnFormClosing`、`HideHostToTray`、`ExitApplication` | 仅 `UserClosing` 且 `HideToTray` 时隐藏；托盘 / 应用菜单退出置 `forceExit`；关机 / 注销放行 |
@@ -140,18 +142,20 @@ Program.Main
 
 | 我要改的东西 | 关键函数 / 锚点 | 备注 |
 |---|---|---|
-| 保存当前快照 | `MainForm.CaptureGroup` | 只取 Attached 且未请求关闭的会话；活动索引在过滤后计算 |
+| 收藏 / 标签组菜单 | `MainForm.RebuildLibraryMenu` | 平铺列表 + 计数标题 + 空状态；收藏直接启动、标签组“追加”恢复；不做破坏性编辑的二级菜单 |
+| 收藏当前应用 | `MainForm.FavoriteActiveApplication` | 取活动标签 `ImagePath`；同名路径更新名称；不启动 / 不接管 |
+| 保存当前快照 | `MainForm.CaptureGroup / ToSavedWindow` | 只取 Attached 且未请求关闭的会话；活动索引在过滤后计算 |
 | 恢复单组 / 命名组 | `MainForm.RestoreSnapshot` | 只匹配已打开唯一窗口并追加；不启动软件 |
 | 保存 / 覆盖命名组 | `MainForm.SaveNamedGroup` | 同名确认；候选成功写盘后才提交 |
 | 收藏应用 / 启动 | `MainForm.AddFavorite / LaunchFavorite`、`ApplicationLauncher.Launch` | 只接受本地绝对 exe；显式点击；不自动挂载 |
-| 库管理页 | `LibraryManagerDialog.TryCommit` | 私有副本；提交回调成功才关闭；失败保留编辑 |
+| 库管理页 | `LibraryManagerDialog` | 两页 ListView：收藏 / 标签组；排序、别名、组内窗口添加 / 删除；私有副本 + `TryCommit` |
 | 库文件格式 | `AppLibrary / SavedWindowGroup / ApplicationFavorite / AppLibraryStore` | v1、数量上限、原子写盘、坏库不覆盖 |
 
 ### 2.6 启动 / 恢复 / 看门狗（`Program.cs`、`RecoveryJournal.cs`、`HostController.cs`）
 
 | 我要改的东西 | 关键函数 / 锚点 | 备注 |
 |---|---|---|
-| 单实例 | `Program.Main` 的 `Local\AppTabs.{SID}` mutex | 已有实例只提示，不抢窗口 |
+| 单实例 | `Program.Main` 的 `Local\AppTabs.{SID}` mutex、`ActivateRunningInstance / FindRunningHost` | 已有实例时按窗口属性找到宿主 `HWND`，`AllowSetForegroundWindow` 后投递 `WmAppActivateHost`，不弹提示框 |
 | 启动前恢复 | `Program.Main`、`OwnerIsRunning`、`TryClearAllMissing`、`Recover` | 未知状态保留记录；失败阻止启动 |
 | 看门狗握手 | `StartWatchdog`、`RunWatchdog` | 同 EXE `--watchdog`；PID + 启动时间核验 |
 | 退出 / 分离 | `MainForm.OnFormClosing`、`ExitApplication`、`HostController.DetachAll` | 关闭默认分离保留软件；`HideToTray` 时用户关闭改为隐藏，显式退出 / 关机才分离退出；失败取消退出 |
@@ -203,6 +207,7 @@ Program.Main
 - **需求语义**：命名组是当前窗口快照；打开只追加已打开窗口；收藏是显式启动。
 - **关键坑**：先改内存再写盘会在失败时丢掉旧快照；活动索引在过滤前计算会错位；坏库不能用空库覆盖；管理页保存失败不能丢编辑。
 - **正确实现**：`CaptureGroup` 过滤 Attached / `CloseRequestedUtc == null`；`AppLibrary.Copy` + `Validate` + `Save` 成功后才替换内存；`LibraryManagerDialog.TryCommit` 先调用宿主 `CommitLibrary` 回调，成功才返回结果；`LaunchFavorite` 只调用 `IApplicationLauncher.Launch`，不 `JoinWindow`。
+- **菜单 / 管理页对齐 explorer-tabs**：收藏与标签组用 `ToolStripLabel` 计数标题 + 平铺条目，空列表给禁用占位；标签组条目标题固定为“追加「…（N标签）」”，不在菜单里做改名 / 删除。管理页用两个 ListView 页、私有 `working` 副本、`Dirty` 状态与 `TryCommit`；组内窗口按顺序保存，重排必须同步 `ActiveIndex`。
 
 ### 3.6 打包发布
 
@@ -218,7 +223,7 @@ Program.Main
 |---|---|---|
 | 窗口身份 | `WindowIdentity` | HWND / PID / TID / 进程启动时间 / 映像路径 / 类名；所有外部窗口操作先匹配 |
 | 窗口快照 | `WindowSnapshot`（recovery v1） | 原样式、位置、父 / owner、可见性、HostHandle、模式、`FrameStripped`；JSON 长度 / 数量校验 |
-| 设置 | `AppState` / `StateStore`（settings.json v1） | 宿主位置、挂载偏好、热键候选、托盘、`ToolbarHidden`、单窗口组、活动索引、`RecentJoinLimit` / `RecentApps` / `BorderlessGrouped`；原子写盘 |
+| 设置 | `AppState` / `StateStore`（settings.json v1） | 宿主位置、挂载偏好、`Hotkey`（旧 `HotkeyChoice` 仅迁移）、托盘、`ToolbarHidden` / `MiniMode`、单窗口组、活动索引、`RecentJoinLimit` / `RecentApps` / `BorderlessGrouped`；原子写盘 |
 | 标签组 / 收藏 | `AppLibrary` / `AppLibraryStore`（library.json v1） | 命名快照、收藏 exe；名称 / ID 唯一；100 收藏 / 50 组 / 每组 100 窗口；8 MB 上限 |
 | 恢复日志 | `RecoveryDocument`（recovery.json v1） | 宿主 PID + 启动时间 + 窗口快照；未知查询保留；写入失败不接管 |
 | 应用启动 | `ApplicationFavorite.ImagePath` | 本地绝对 `.exe`、无参数、`UseShellExecute=false`、不提权、不自动挂载 |
@@ -261,10 +266,14 @@ Program.Main
 - **状态消息位置**：不要恢复 `Dock=Bottom` 状态栏；`status` 标签放在工具栏空白处，错误详情用 tooltip 显示，避免再占 24px 内容高度。
 - **托盘图标与设置**：`HideToTray` 开启时托盘图标常驻（启动、窗口显示、隐藏期间都可见），关闭设置后移除；`SyncTrayIcon` 在 OnReady / 保存设置 / 呼出窗口后统一同步。不要恢复成无条件常驻，也不要在 `ShowHost` 里强行隐藏。
 - **工具栏显隐**：状态存 `AppState.ToolbarHidden`，菜单勾选状态与 `Ctrl+Shift+B` 共用 `SetToolbarVisible`；不要用 `Control.Visible` 反推状态（窗口未显示时恒为 false）；切换后调用 `LayoutActiveNow` 让活动窗口跟上内容区高度。
+- **Mini 模式**：状态存 `AppState.MiniMode`；`ChromeHeight / BrandWidth / CaptionButtonLogical / ToolbarHeight` 统一控制 36→20 / 20 / 42→30 / 36→20 的动态度量；`IconButton.Compact` 缩小字形，`TabBar.Compact` 使用 19px 页签、12px 图标和更小的关闭目标，`LayoutToolbar` 同步换成 24×18 按钮。工具栏显隐仍独立，两种模式可叠加。切换后必须 `SyncChromeMetrics` + `LayoutActiveNow`，否则托管窗口不会补足腾出的高度。
 - **关闭到托盘**：只有 `CloseReason.UserClosing` + `HideToTray` 才拦截为 `SetActiveVisible(false) → Hide → ShowTrayIcon`；托盘 / 应用菜单退出必须置 `forceExit` 再 `Close()`，Windows 关机 / 注销不能拦截。隐藏不分离窗口、不触发看门狗；关闭按钮 tooltip 随设置切换。
+- **设置页控件**：侧栏用 `SidebarButton`（图标 + 选中白底 + 左侧强调条）；字段统一放在 `FieldHost` 的 1px 圆角框内，下拉用 `ThemedSelect`，勾选用 `ThemedCheckBox`。不要混用原生 ComboBox / CheckBox 外观；`SettingsControls.cs` 是唯一出处。`ThemedSelect` 复用同一个 `ContextMenuStrip`，不要在 `Closed` 里同步 `Dispose`（WinForms 模态菜单栈仍会引用它）。
+- **二次启动激活**：主窗在 `OnHandleCreated` 用 `SetProp("AppTabs.HostWindow.v1")` 打标记；第二实例用 `EnumWindows` + `GetProp` 找到隐藏 / 最小化的宿主，`AllowSetForegroundWindow(pid)` 后投递 `WmAppActivateHost`，由 UI 线程 `ShowHost` 恢复。不要退回“已在运行”MessageBox，也不要按标题查找窗口。
 - **兼容分组 z-order**：分组窗口是独立顶层窗口，点击宿主会让系统把宿主抬到它上面，`content` 背景（Surface）会露出一帧；`MainForm.Activated` 必须立即 `RaiseActive`（`SWP_NOACTIVATE` 抬回），不能只等 40ms 的布局定时器。
 - **库坏文件**：读取 / 验证失败要保留原文件并禁止覆盖；空库不能作为 fallback 写回。
 - **热键补偿不是事务**：`GlobalHotkey.Apply` 会先注销旧键；新键失败要恢复旧键，旧键恢复也失败时明确提示“当前不可用”。
+- **自定义全局快捷键**：持久化 `Hotkey` 字符串，`HotkeyDefinition` 统一解析 / 格式化；旧设置缺字段时按 `HotkeyChoice` 迁移（3 = 空）。捕获框聚焦时要临时注销旧键，否则按当前组合键会被全局热键截走；失焦 / 关闭设置必须恢复注册，保存时再由 `SettingsCommit` 应用新键。
 - **打包占用**：AppTabs 从 `dist\release\unpack` 运行时，`package.bat` 先列出 PID / 路径并默认取消；仅输入 Y 才先正常关闭、12 秒后强制结束 AppTabs 自身。强制结束可能让已嵌入窗口无法还原，绝不对其它软件动手。非交互环境直接失败并说明原因。
 - **欢迎页缩放**：内容区尺寸变化时必须 `Invalidate()`，否则文字停留在旧坐标；`content.Resize` 与主窗 `Resize` 都要覆盖。
 - **测试 ready 文件**：helper 先用临时文件写完整内容再 `File.Move` 发布，读取端以 `FileShare.ReadWrite` 重试；不要退回直接写最终文件名。

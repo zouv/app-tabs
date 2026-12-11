@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -28,6 +30,8 @@ namespace AppTabs.Tests
         {
             var store = new HostLibraryStore(); var launcher = new HostLauncher(); var api = new FakeApi();
             store.Value.Favorites.Add(new ApplicationFavorite { Name = "Editor", ImagePath = @"C:\sample\Editor.exe" });
+            store.Value.Groups.Add(new SavedWindowGroup { Name = "工作", ActiveIndex = 0, Windows = new List<SavedWindow>
+                { new SavedWindow { ImagePath = @"C:\sample\Editor.exe", ClassName = "EditorMainWindow", Title = "文档", Mode = HostingMode.Grouped } } });
             var settings = new AppState();
             using (var ui = new MainForm(api, new RecoveryJournal(Path.Combine(testDirectory, "library-host-journal.json")),
                 new StateStore(Path.Combine(testDirectory, "library-host-settings.json")), settings, false, store, launcher))
@@ -36,10 +40,11 @@ namespace AppTabs.Tests
                 Check(ui.Controls.Find("mode", true).Length == 0 && ui.Controls.Find("settings", true).Length == 0, "toolbar removes settings and attach mode controls");
                 var appMenu = (System.Windows.Forms.ContextMenuStrip)typeof(MainForm).GetField("appMenu", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(ui)!;
                 var appItems = appMenu.Items.OfType<System.Windows.Forms.ToolStripMenuItem>().ToArray();
-                Check(appItems.Length == 4 && appItems[0].Name == "toggleToolbar" && appItems[0].Text == "隐藏工具栏" &&
-                    !appItems[0].Checked && appItems[1].Text.StartsWith("设置") && appItems[2].Text.StartsWith("关于") &&
-                    appItems[3].Text.StartsWith("退出并保留所有软件"),
-                    "brand menu leads with an unchecked toolbar toggle, then settings, about and explicit exit");
+                Check(appItems.Length == 5 && appItems[0].Name == "miniMode" && appItems[0].Text == "Mini 模式" &&
+                    !appItems[0].Checked && appItems[1].Name == "toggleToolbar" && appItems[1].Text == "隐藏工具栏" &&
+                    !appItems[1].Checked && appItems[2].Text.StartsWith("设置") && appItems[3].Text.StartsWith("关于") &&
+                    appItems[4].Text.StartsWith("退出并保留所有软件"),
+                    "brand menu leads with mini mode, toolbar toggle, settings, about and explicit exit");
                 using (var canceled = new System.Windows.Forms.ContextMenuStrip())
                 {
                     canceled.Items.Add("cancelled"); canceled.Opening += (_, e) => e.Cancel = true;
@@ -52,7 +57,23 @@ namespace AppTabs.Tests
                 }
                 HostCall(ui, "RebuildLibraryMenu");
                 var menu = (System.Windows.Forms.ContextMenuStrip)typeof(MainForm).GetField("groupMenu", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(ui)!;
-                Check(menu.Items.Cast<System.Windows.Forms.ToolStripItem>().Any(i => i.Text == "应用收藏 · 点击启动"), "library menu contains explicit favorite launch entries");
+                Check(menu.Items.Cast<System.Windows.Forms.ToolStripItem>().Any(i => i.Text == "Editor" && i.ToolTipText.Contains(@"C:\sample\Editor.exe")),
+                    "library menu contains flat favorite launch entries");
+                var libraryLabels = menu.Items.OfType<System.Windows.Forms.ToolStripLabel>().Select(i => i.Text).ToArray();
+                Check(libraryLabels.SequenceEqual(new[] { "收藏（1）", "标签组（1）", "最近窗口组" }), "library menu uses counted section headings");
+                Check(menu.Items.Cast<System.Windows.Forms.ToolStripItem>().Any(i => i.Text == "追加「工作（1标签）」" &&
+                    i.ToolTipText.Contains("追加")), "library menu appends groups directly without nested submenus");
+                Check(menu.Items.Cast<System.Windows.Forms.ToolStripItem>().Last().Text == "管理收藏与标签组…",
+                    "library menu keeps management at the bottom");
+                Check(menu.Items.OfType<System.Windows.Forms.ToolStripMenuItem>().All(item => item.DropDownItems.Count == 0),
+                    "library menu is flat without nested favorite or group submenus");
+                menu.Size = menu.GetPreferredSize(Size.Empty); menu.CreateControl(); menu.PerformLayout();
+                using (var bitmap = new Bitmap(menu.Width, menu.Height))
+                {
+                    menu.DrawToBitmap(bitmap, new Rectangle(Point.Empty, menu.Size));
+                    string output = Path.Combine(ProjectRoot(), "artifacts"); Directory.CreateDirectory(output);
+                    bitmap.Save(Path.Combine(output, "app-tabs-library-menu.png"));
+                }
                 HostCall(ui, "RestoreSnapshot", Array.Empty<SavedWindow>(), 0);
                 Check(launcher.Calls == 0 && ui.Controller.Sessions.Count == 0, "reading library, empty restore and constructing menu never launches or attaches");
                 HostCall(ui, "LaunchFavorite", store.Value.Favorites[0].Id);

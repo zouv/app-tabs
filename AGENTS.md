@@ -68,7 +68,7 @@
 
 - 技术栈：C# / WinForms / .NET Framework 4.8 / x64；无第三方 NuGet。构建 / 运行 / 测试命令见 §4。
 - 分层：`src/AppTabs.Core`（纯策略、Win32 接管 / 还原、恢复与状态存储，无 UI）→ `src/AppTabs.App`（WinForms 主窗、标签栏、对话框、托盘、键盘钩子）→ `tests/AppTabs.Tests`（无测试框架依赖的控制台断言）。有逻辑的代码优先放 Core 并配测试，App 只做接线。
-- **版本号唯一出处 `Directory.Build.props` 的 `Version`**（当前 `0.4.0`）：程序集、`app.manifest` 的 `assemblyIdentity`、打包文件名都跟随它；不要在多处手写版本。`ApplicationIcon` 与嵌入 ICO 也只在 `AppTabs.App.csproj` 登记一次。
+- **版本号唯一出处 `Directory.Build.props` 的 `Version`**（当前 `0.5.0`）：程序集、`app.manifest` 的 `assemblyIdentity`、打包文件名都跟随它；不要在多处手写版本。`ApplicationIcon` 与嵌入 ICO 也只在 `AppTabs.App.csproj` 登记一次。
 - 名称不硬编码：主窗 / 托盘 / 对话框标题由代码中的常量或资源决定；新增名称先找现有引用方式，不要复制字符串。
 - 窗口身份：`WindowIdentity` = HWND / PID / TID / 进程启动时间 / 映像路径 / 类名。所有外部窗口操作按这套身份核验；标题只作显示或显式恢复组的筛选。
 - 分组窗口默认无边框：`WindowSnapshot.FrameStripped` 先于恢复日志落盘；去掉目标 caption / thickframe / sysmenu / min-max，设为 tool window 并隐藏任务栏，恢复时写回原样式。设置可关闭无边框、回退兼容边框。

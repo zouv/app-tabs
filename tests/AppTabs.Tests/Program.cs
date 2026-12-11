@@ -121,10 +121,11 @@ namespace AppTabs.Tests
             journal.Save(new[] { invalid }); Throws(() => journal.Read(), "owned window rejected from journal");
             journal.Save(new[] { Snapshot(Identity(104)), Snapshot(Identity(104)) }); Throws(() => journal.Read(), "duplicate recovery identities rejected");
             var stateStore = new StateStore(Path.Combine(testDirectory, "settings.json"));
-            var state = new AppState { HotkeyChoice = 2, HideToTray = true, Preference = AttachPreference.Grouped,
+            var state = new AppState { HotkeyChoice = 2, Hotkey = "Ctrl+Alt+F12", HideToTray = true, MiniMode = true, Preference = AttachPreference.Grouped,
                 Group = new List<SavedWindow> { new SavedWindow { ImagePath = Identity(1).ImagePath, ClassName = Identity(1).ClassName, Title = "文档 中文", CustomTitle = "工具", Mode = HostingMode.Grouped } } };
             stateStore.Save(state); var loaded = stateStore.Read();
-            Check(loaded.Group[0].Title == "文档 中文" && loaded.HideToTray && loaded.HotkeyChoice == 2, "UTF8 state roundtrip");
+            Check(loaded.Group[0].Title == "文档 中文" && loaded.HideToTray && loaded.HotkeyChoice == 2 &&
+                loaded.Hotkey == "Ctrl+Alt+F12" && loaded.MiniMode, "UTF8 state roundtrip");
             var recent = new List<RecentApp>();
             RecentAppsPolicy.Remember(recent, "C:\\sample\\A.exe", "AClass", "A1", 2);
             RecentAppsPolicy.Remember(recent, "C:\\sample\\B.exe", "BClass", "B1", 2);
@@ -139,8 +140,13 @@ namespace AppTabs.Tests
             File.WriteAllText(stateStore.FilePath,
                 "{\"Version\":1,\"X\":100,\"Y\":100,\"Width\":1120,\"Height\":760,\"Maximized\":false,\"Preference\":1,\"HotkeyChoice\":0,\"HideToTray\":false,\"Group\":[],\"ActiveIndex\":0}");
             var legacy = stateStore.Read();
-            Check(legacy.RecentJoinLimit == RecentAppsPolicy.DefaultLimit && legacy.RecentApps.Count == 0 && legacy.BorderlessGrouped == null,
-                "legacy settings get recent defaults");
+            Check(legacy.RecentJoinLimit == RecentAppsPolicy.DefaultLimit && legacy.RecentApps.Count == 0 && legacy.BorderlessGrouped == null &&
+                !legacy.MiniMode && !legacy.ToolbarHidden && legacy.Hotkey == AppState.DefaultHotkey, "legacy settings get recent and hotkey defaults");
+            File.WriteAllText(stateStore.FilePath,
+                "{\"Version\":1,\"X\":100,\"Y\":100,\"Width\":1120,\"Height\":760,\"Maximized\":false,\"Preference\":1,\"HotkeyChoice\":3,\"HideToTray\":false,\"Group\":[],\"ActiveIndex\":0}");
+            Check(stateStore.Read().Hotkey == "", "legacy disabled hotkey migrates to an empty custom hotkey");
+            var invalidHotkey = new AppState { Hotkey = "Ctrl+Alt+?" }; stateStore.Save(invalidHotkey);
+            Throws(() => stateStore.Read(), "invalid global hotkey rejected");
             var invalidRecent = new AppState { RecentJoinLimit = 21 }; stateStore.Save(invalidRecent);
             Throws(() => stateStore.Read(), "invalid recent limit rejected");
             var invalidEntry = new AppState { RecentApps = new List<RecentApp> { new RecentApp { ImagePath = "relative.exe", ClassName = "X" } } };
@@ -152,7 +158,7 @@ namespace AppTabs.Tests
         private static void PolicyChecks()
         {
             foreach (var pair in new[] { (Keys.Tab, false, TabAction.Next), (Keys.Tab, true, TabAction.Previous), (Keys.W, false, TabAction.Detach),
-                (Keys.P, false, TabAction.Search), (Keys.B, true, TabAction.ToggleToolbar), (Keys.PageDown, false, TabAction.Next),
+                (Keys.P, false, TabAction.Search), (Keys.B, true, TabAction.ToggleToolbar), (Keys.M, true, TabAction.ToggleMiniMode), (Keys.PageDown, false, TabAction.Next),
                 (Keys.PageUp, false, TabAction.Previous), (Keys.D0, false, TabAction.Last), (Keys.D1, false, TabAction.First), (Keys.D9, false, TabAction.Ninth) })
                 Check(KeyboardHook.Resolve(pair.Item1, true, pair.Item2, false) == pair.Item3, "shortcut " + pair.Item1);
             Check(KeyboardHook.Resolve(Keys.F, true, false, false) == null, "old search shortcut is released");
@@ -171,6 +177,14 @@ namespace AppTabs.Tests
             Check(TabManagementPolicy.NormalizeTitle("  编 辑 器  ") == "编 辑 器", "title normalized");
             Throws(() => TabManagementPolicy.NormalizeTitle("a\nb"), "control characters excluded");
             Check(RestorePresentation.HiddenStyle(0x10CF0000) == 0x00CF0000, "restore styles stay hidden");
+            Check(HotkeyDefinition.Parse("Ctrl+Alt+Space").ToString() == "Ctrl+Alt+Space" &&
+                HotkeyDefinition.Parse("Ctrl+Shift+F5").ToString() == "Ctrl+Shift+F5" &&
+                HotkeyDefinition.Parse("Ctrl+Alt+Shift+Win+Z").ToString() == "Ctrl+Alt+Shift+Win+Z",
+                "hotkey strings roundtrip through the definition");
+            Check(!HotkeyDefinition.Parse("T").IsValid && !HotkeyDefinition.Parse("Ctrl+Alt+?").IsValid &&
+                !HotkeyDefinition.Parse("Ctrl+").IsValid, "hotkeys require modifiers and a supported key");
+            Check(HotkeyDefinition.FromKey('T', HotkeyModifiers.Control | HotkeyModifiers.Alt).ToString() == "Ctrl+Alt+T",
+                "virtual key and modifiers format the same hotkey text");
         }
 
         private static void NativeChecks()

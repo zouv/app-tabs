@@ -51,46 +51,82 @@ namespace AppTabs.Tests
         }
         private static void SettingsUiChecks()
         {
-            var state = new AppState { Preference = AttachPreference.Grouped, HotkeyChoice = 2, HideToTray = true,
-                RecentJoinLimit = 2, BorderlessGrouped = true };
+            var state = new AppState { Preference = AttachPreference.Grouped, Hotkey = "Ctrl+Alt+F12", HideToTray = true,
+                RecentJoinLimit = 2, BorderlessGrouped = true, MiniMode = true, ToolbarHidden = true };
             using (var dialog = NewDialog("SettingsDialog", state, false))
             {
                 ShowTestDialog(dialog);
-                var preference = dialog.Controls.Find("preference", true).OfType<ComboBox>().Single();
-                var hotkey = dialog.Controls.Find("hotkeyChoice", true).OfType<ComboBox>().Single();
-                Check(preference.Items.Count == 3 && preference.SelectedIndex == 1, "settings has three existing attach preferences");
-                Check(hotkey.Items.Count == 4 && hotkey.SelectedIndex == 2, "settings limits global hotkey to four existing choices");
+                var preference = dialog.Controls.Find("preference", true).Single();
+                var hotkey = dialog.Controls.Find("hotkeyChoice", true).Single();
+                Check((int)preference.GetType().GetProperty("ItemCount")!.GetValue(preference)! == 3 &&
+                    (int)preference.GetType().GetProperty("SelectedIndex")!.GetValue(preference)! == 1, "settings has three existing attach preferences");
+                Check((string)hotkey.GetType().GetProperty("Hotkey")!.GetValue(hotkey)! == "Ctrl+Alt+F12",
+                    "settings loads the configured global hotkey");
+                var tryCapture = hotkey.GetType().GetMethod("TryCapture", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                hotkey.GetType().GetField("capturing", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(hotkey, true);
+                Check((bool)tryCapture.Invoke(hotkey, new object[] { Keys.Control | Keys.Alt | Keys.G })! &&
+                    (string)hotkey.GetType().GetProperty("Hotkey")!.GetValue(hotkey)! == "Ctrl+Alt+G",
+                    "hotkey capture formats modifiers and the main key");
+                Check((bool)tryCapture.Invoke(hotkey, new object[] { Keys.Escape })! &&
+                    (string)hotkey.GetType().GetProperty("Hotkey")!.GetValue(hotkey)! == "",
+                    "Esc clears the captured global hotkey");
+                hotkey.GetType().GetField("capturing", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(hotkey, false);
                 var recent = dialog.Controls.Find("recentJoinLimit", true).OfType<NumericUpDown>().Single();
                 var borderless = dialog.Controls.Find("borderlessGrouped", true).OfType<CheckBox>().Single();
                 var hideToTray = dialog.Controls.Find("hideToTray", true).OfType<CheckBox>().Single();
-                Check(recent.Value == 2 && borderless.Checked && hideToTray.Checked && hideToTray.Text == "隐藏到系统托盘",
-                    "settings exposes recent app limit, borderless grouped and hide-to-tray");
-                Check(dialog.Controls.Find("settingsNavigation", true).Single().Controls.Count == 2, "settings side navigation has exactly two pages");
-                Check(dialog.Controls.Find("generalPage", true).Single().Visible && !dialog.Controls.Find("hotkeyPage", true).Single().Visible, "general page opens first");
+                var mini = dialog.Controls.Find("miniMode", true).OfType<CheckBox>().Single();
+                var toolbarHidden = dialog.Controls.Find("toolbarHidden", true).OfType<CheckBox>().Single();
+                Check(recent.Value == 2 && borderless.Checked && hideToTray.Checked && hideToTray.Text == "隐藏到系统托盘" &&
+                    mini.Checked && toolbarHidden.Checked, "settings exposes recent app limit, borderless grouped, tray and mini options");
+                Check(dialog.Controls.Find("settingsNavigation", true).Single().Controls.Count == 3, "settings side navigation has three pages");
+                Check(dialog.Controls.Find("generalPage", true).Single().Visible && !dialog.Controls.Find("tabsPage", true).Single().Visible &&
+                    !dialog.Controls.Find("hotkeyPage", true).Single().Visible, "general page opens first");
+                Check(dialog.Controls.Find("tabsPage", true).Single().Controls.Find("borderlessGrouped", true).Length == 1 &&
+                    dialog.Controls.Find("tabsPage", true).Single().Controls.Find("miniMode", true).Length == 1,
+                    "tab appearance options live on the tab page");
                 Check(dialog.Controls.Find("generalPage", true).Single().Controls.Find("hideToTray", true).Length == 0 &&
                     dialog.Controls.Find("hotkeyPage", true).Single().Controls.Find("hideToTray", true).Length == 1, "tray option belongs to hotkey page");
                 Check(Descendants(dialog.Controls.Find("hotkeyPage", true).Single()).Any(c => c.Text.Contains("默认不勾选")), "tray option explains the default minimize behavior");
+                var select = dialog.Controls.Find("preference", true).Single();
+                var showMenu = select.GetType().GetMethod("ShowMenu", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                var menuField = select.GetType().GetField("selectMenu", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                showMenu.Invoke(select, null); Application.DoEvents();
+                var selectMenu = (ContextMenuStrip)(menuField.GetValue(select) ?? throw new InvalidOperationException("select menu not created"));
+                Check(!selectMenu.IsDisposed, "themed select opens an owned dropdown");
+                selectMenu.Close(); Application.DoEvents();
+                showMenu.Invoke(select, null); Application.DoEvents();
+                Check(!selectMenu.IsDisposed && ReferenceEquals(selectMenu, menuField.GetValue(select)),
+                    "themed select reuses one dropdown instead of disposing while the menu stack closes");
+                selectMenu.Close(); Application.DoEvents();
                 var handle = dialog.Handle;
+                ((Button)dialog.Controls.Find("tabsNav", true).Single()).PerformClick(); Application.DoEvents();
+                Check(!dialog.Controls.Find("generalPage", true).Single().Visible && dialog.Controls.Find("tabsPage", true).Single().Visible &&
+                    !dialog.Controls.Find("hotkeyPage", true).Single().Visible, "tab navigation selects the middle page");
                 ((Button)dialog.Controls.Find("hotkeyNav", true).Single()).PerformClick(); Application.DoEvents();
-                Check(!dialog.Controls.Find("generalPage", true).Single().Visible && dialog.Controls.Find("hotkeyPage", true).Single().Visible, "hotkey navigation selects second page");
+                Check(!dialog.Controls.Find("generalPage", true).Single().Visible && dialog.Controls.Find("hotkeyPage", true).Single().Visible, "hotkey navigation selects third page");
                 var table = dialog.Controls.Find("fixedBindings", true).OfType<TableLayoutPanel>().Single();
                 string fixedText = string.Join(" ", table.Controls.Cast<Control>().Select(c => c.Text));
-                Check(table.RowCount == 7 && fixedText.Contains("PageDown") && fixedText.Contains("PageUp") && fixedText.Contains("Ctrl + W") &&
+                Check(table.RowCount == 8 && fixedText.Contains("PageDown") && fixedText.Contains("PageUp") && fixedText.Contains("Ctrl + W") &&
                     fixedText.Contains("Ctrl + 1 … 9") && fixedText.Contains("Ctrl + 0") && fixedText.Contains("Ctrl + P") &&
-                    fixedText.Contains("Ctrl + Shift + B"), "fixed shortcut reference includes KeyboardHook bindings");
+                    fixedText.Contains("Ctrl + Shift + B") && fixedText.Contains("Ctrl + Shift + M"),
+                    "fixed shortcut reference includes KeyboardHook bindings");
                 Check(!fixedText.Contains("Ctrl + 9") && !fixedText.Contains("Ctrl + F") && !fixedText.Contains("Ctrl + 1 … 8"),
                     "fixed shortcut reference merges numbered tabs and drops the old search key");
                 Check(!Descendants(dialog).Any(c => c.Text.Contains("多行")), "settings does not add multiline tab preferences");
-                preference.SelectedIndex = 2; hotkey.SelectedIndex = 3;
+                preference.GetType().GetProperty("SelectedIndex")!.SetValue(preference, 2);
+                hotkey.GetType().GetProperty("Hotkey")!.SetValue(hotkey, "Ctrl+Shift+F5");
                 ((CheckBox)dialog.Controls.Find("hideToTray", true).Single()).Checked = false;
-                recent.Value = 7; borderless.Checked = false;
+                recent.Value = 7; borderless.Checked = false; mini.Checked = false; toolbarHidden.Checked = false;
                 var type = dialog.GetType();
                 Check((AttachPreference)type.GetProperty("Preference")!.GetValue(dialog)! == AttachPreference.Embedded &&
-                    (int)type.GetProperty("HotkeyChoice")!.GetValue(dialog)! == 3 && !(bool)type.GetProperty("HideToTray")!.GetValue(dialog)! &&
+                    (string)type.GetProperty("Hotkey")!.GetValue(dialog)! == "Ctrl+Shift+F5" && !(bool)type.GetProperty("HideToTray")!.GetValue(dialog)! &&
                     (int)type.GetProperty("RecentJoinLimit")!.GetValue(dialog)! == 7 &&
-                    !(bool)type.GetProperty("BorderlessGrouped")!.GetValue(dialog)!, "settings exposes edits for host-owned save and registration");
-                Check(state.Preference == AttachPreference.Grouped && state.HotkeyChoice == 2 && state.HideToTray &&
-                    state.RecentJoinLimit == 2 && state.BorderlessGrouped == true, "settings edits do not mutate state before host accepts");
+                    !(bool)type.GetProperty("BorderlessGrouped")!.GetValue(dialog)! &&
+                    !(bool)type.GetProperty("MiniMode")!.GetValue(dialog)! && !(bool)type.GetProperty("ToolbarHidden")!.GetValue(dialog)!,
+                    "settings exposes edits for host-owned save and registration");
+                Check(state.Preference == AttachPreference.Grouped && state.Hotkey == "Ctrl+Alt+F12" && state.HideToTray &&
+                    state.RecentJoinLimit == 2 && state.BorderlessGrouped == true && state.MiniMode && state.ToolbarHidden,
+                    "settings edits do not mutate state before host accepts");
                 Check(dialog.Handle == handle, "page changes preserve dialog HWND");
                 foreach (Control child in Descendants(table)) Check(child.Right <= child.Parent!.ClientSize.Width && child.Bottom <= child.Parent.ClientSize.Height, "fixed shortcut row fits page");
                 dialog.Close();
@@ -169,6 +205,8 @@ namespace AppTabs.Tests
                 {
                     PrepareDialogDpiPreview(settings, dpi);
                     SavePreview(settings, output, "app-tabs-settings-general-" + dpi + "dpi.png");
+                    ((Button)settings.Controls.Find("tabsNav", true).Single()).PerformClick(); Application.DoEvents();
+                    SavePreview(settings, output, "app-tabs-settings-tabs-" + dpi + "dpi.png");
                     ((Button)settings.Controls.Find("hotkeyNav", true).Single()).PerformClick(); Application.DoEvents();
                     SavePreview(settings, output, "app-tabs-settings-hotkeys-" + dpi + "dpi.png"); settings.Close();
                 }

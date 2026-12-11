@@ -104,6 +104,7 @@ namespace AppTabs.Tests
             store.Save(library);
             LauncherChecks(directory);
             LibraryDialogChecks(library);
+            LibraryManagerInteractionChecks();
         }
 
         private static void LauncherChecks(string directory)
@@ -185,6 +186,66 @@ namespace AppTabs.Tests
             LibraryDialogPreviews(library);
         }
 
+        private static void LibraryManagerInteractionChecks()
+        {
+            var first = new ApplicationFavorite { Name = "编辑器", ImagePath = "C:\\sample\\Editor.exe" };
+            var second = new ApplicationFavorite { Name = "终端", ImagePath = "C:\\sample\\Terminal.exe" };
+            var one = new SavedWindow { ImagePath = first.ImagePath, ClassName = "EditorMainWindow", Title = "文档一", CustomTitle = "工作", Mode = HostingMode.Grouped };
+            var two = new SavedWindow { ImagePath = second.ImagePath, ClassName = "TerminalWindow", Title = "终端", Mode = HostingMode.Embedded };
+            var group = new SavedWindowGroup { Name = "工作区", Windows = new List<SavedWindow> { one, two }, ActiveIndex = 0 };
+            var other = new SavedWindowGroup { Name = "资料", Windows = new List<SavedWindow> { one.Copy() }, ActiveIndex = 0 };
+            var library = new AppLibrary { Favorites = new List<ApplicationFavorite> { first, second }, Groups = new List<SavedWindowGroup> { group, other } };
+            var open = new SavedWindow { ImagePath = "C:\\sample\\Notes.exe", ClassName = "NotesWindow", Title = "笔记", Mode = HostingMode.Grouped };
+            using (var dialog = new LibraryManagerDialog(library, false, null, new[] { open }))
+            {
+                dialog.StartPosition = FormStartPosition.Manual; dialog.Location = new Point(-24000, -24000);
+                dialog.Show(); Application.DoEvents();
+                var pages = (TabControl)typeof(LibraryManagerDialog).GetField("pages", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(dialog)!;
+                var favorites = (ListView)typeof(LibraryManagerDialog).GetField("favorites", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(dialog)!;
+                var groups = (ListView)typeof(LibraryManagerDialog).GetField("groups", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(dialog)!;
+                var groupTabs = (ListView)typeof(LibraryManagerDialog).GetField("groupTabs", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(dialog)!;
+                var workingField = typeof(LibraryManagerDialog).GetField("working", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                var working = (AppLibrary)workingField.GetValue(dialog)!;
+                Check(pages.TabPages.Cast<TabPage>().Select(page => page.Text).SequenceEqual(new[] { "应用收藏", "标签组" }),
+                    "library manager separates favorites and groups");
+                Check(favorites.Items.Count == 2 && groups.Items.Count == 2 && groups.Items[0].SubItems[1].Text == "2 个窗口",
+                    "library manager lists favorites and group counts");
+                Invoke(dialog, "SelectPage", true); Application.DoEvents();
+                groups.Items[0].Selected = true; Application.DoEvents();
+                Check(groupTabs.Items.Count == 2 && groupTabs.Items[0].SubItems[1].Text == "文档一",
+                    "selecting a group shows its ordered windows");
+
+                Invoke(dialog, "MoveFavorite", 0, 1); Invoke(dialog, "MoveGroup", 0, 1);
+                working = (AppLibrary)workingField.GetValue(dialog)!;
+                Check(working.Favorites[0].Name == "终端" && working.Groups[0].Name == "资料" && dialog.Dirty,
+                    "library manager drag reorder changes working copy and marks dirty");
+                var workGroup = groups.Items.Cast<ListViewItem>().Single(item => item.Text == "工作区");
+                workGroup.Selected = true; Application.DoEvents();
+                Invoke(dialog, "MoveGroupTab", 0, 1);
+                working = (AppLibrary)workingField.GetValue(dialog)!;
+                Check(working.Groups.Single(item => item.Name == "工作区").Windows[0].Title == "终端" &&
+                    working.Groups.Single(item => item.Name == "工作区").ActiveIndex == 1,
+                    "group entry reorder follows the active index");
+                Invoke(dialog, "AddGroupWindows", (object)new[] { open });
+                working = (AppLibrary)workingField.GetValue(dialog)!;
+                Check(working.Groups.Single(item => item.Name == "工作区").Windows.Count == 3 &&
+                    working.Groups.Single(item => item.Name == "工作区").Windows[2].Title == "笔记",
+                    "adding an open tab appends it to the selected group");
+                Invoke(dialog, "RemoveGroupTabAt", 0); Invoke(dialog, "RemoveGroupTabAt", 0);
+                working = (AppLibrary)workingField.GetValue(dialog)!;
+                Check(working.Groups.Single(item => item.Name == "工作区").Windows.Count == 1,
+                    "group entry delete keeps a valid group");
+                Invoke(dialog, "RemoveGroupTabAt", 0);
+                var status = (Label)typeof(LibraryManagerDialog).GetField("status", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(dialog)!;
+                Check(working.Groups.Single(item => item.Name == "工作区").Windows.Count == 1 && status.Text.Contains("至少保留 1 个"),
+                    "the last group entry cannot be removed");
+                Check(dialog.TryCommit() && dialog.DialogResult == DialogResult.OK && dialog.Result != null,
+                    "library manager saves the edited working copy");
+            }
+        }
+        private static object? Invoke(LibraryManagerDialog dialog, string method, params object[] arguments) =>
+            typeof(LibraryManagerDialog).GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(dialog, arguments);
+
         private static void LibraryDialogPreviews(AppLibrary library)
         {
             string output = Path.Combine(ProjectRoot(), "artifacts"); Directory.CreateDirectory(output);
@@ -196,6 +257,8 @@ namespace AppTabs.Tests
                 foreach (bool groups in new[] { false, true })
                 {
                     selectPage.Invoke(dialog, new object[] { groups });
+                    var list = (ListView)typeof(LibraryManagerDialog).GetField(groups ? "groups" : "favorites", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(dialog)!;
+                    if (list.Items.Count > 0) list.Items[0].Selected = true;
                     dialog.PerformLayout(); Application.DoEvents(); dialog.Location = new Point(-24000, -24000);
                     SavePreview(dialog, output, groups ? "app-tabs-library-groups.png" : "app-tabs-library-favorites.png");
                 }

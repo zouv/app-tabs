@@ -20,7 +20,7 @@ namespace AppTabs.App
             {
                 bool acquired;
                 try { acquired = mutex.WaitOne(0); } catch (AbandonedMutexException) { acquired = true; }
-                if (!acquired) { MessageBox.Show("AppTabs 已在运行，请使用全局快捷键、托盘图标或任务栏激活。", "AppTabs"); return; }
+                if (!acquired) { ActivateRunningInstance(); return; }
                 try
                 {
                     var journal = new RecoveryJournal(Path.Combine(directory, "recovery.json"));
@@ -62,6 +62,33 @@ namespace AppTabs.App
                 }
                 finally { mutex.ReleaseMutex(); }
             }
+        }
+
+        private static void ActivateRunningInstance()
+        {
+            IntPtr host = IntPtr.Zero;
+            for (int attempt = 0; attempt < 25 && host == IntPtr.Zero; attempt++)
+            {
+                host = FindRunningHost();
+                if (host == IntPtr.Zero) Thread.Sleep(80);
+            }
+            if (host == IntPtr.Zero) return;
+            NativeUi.GetWindowThreadProcessId(host, out uint processId);
+            NativeUi.AllowSetForegroundWindow(processId);
+            if (NativeUi.IsIconic(host)) NativeUi.ShowWindow(host, 9); // SW_RESTORE
+            NativeUi.PostMessage(host, NativeUi.WmAppActivateHost, IntPtr.Zero, IntPtr.Zero);
+            NativeUi.SetForegroundWindow(host);
+        }
+        private static IntPtr FindRunningHost()
+        {
+            IntPtr host = IntPtr.Zero;
+            NativeUi.EnumWindows((window, parameter) =>
+            {
+                if (NativeUi.GetProp(window, NativeUi.HostWindowProperty) == IntPtr.Zero) return true;
+                host = window;
+                return false;
+            }, IntPtr.Zero);
+            return host;
         }
 
         private static void StartWatchdog(string journalPath)

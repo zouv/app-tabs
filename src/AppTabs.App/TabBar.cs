@@ -23,6 +23,8 @@ namespace AppTabs.App
         private SessionState pressedState;
         private PointerAction action;
         private string hint = "";
+        private bool compact;
+        public bool Compact { get => compact; set { compact = value; Invalidate(); } }
         private enum PointerAction { None, Select, Detach }
         public event Action<WindowSession>? SelectTab;
         public event Action<WindowSession>? DetachTab;
@@ -42,7 +44,7 @@ namespace AppTabs.App
             scroll.Tick += (_, __) => AutoScrollDrag();
         }
         private int Px(int value) => Math.Max(1, (int)Math.Round(value * DeviceDpi / 96.0));
-        private int TabTop => FindForm()?.WindowState == FormWindowState.Maximized ? 0 : Px(4);
+        private int TabTop => Compact ? 0 : FindForm()?.WindowState == FormWindowState.Maximized ? 0 : Px(4);
         private bool InResizeBand(Point point) => TabTop != 0 && point.Y >= 0 && point.Y < TabTop;
         public void Bind(IReadOnlyList<WindowSession> value, WindowSession? selected)
         {
@@ -86,7 +88,7 @@ namespace AppTabs.App
         private int TabWidth(WindowSession session) => Math.Min(Px(230), Math.Max(Px(148),
             TextRenderer.MeasureText(session.DisplayTitle, Font, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix).Width + Px(60)));
         private int TotalWidth => Px(4) + sessions.Sum(s => TabWidth(s) + Px(4));
-        private Rectangle AddRect => new Rectangle(Math.Min(TotalWidth, Math.Max(Px(4), Width - Px(38))), TabTop, Px(32), Math.Max(1, Height - TabTop - Px(2)));
+        private Rectangle AddRect => new Rectangle(Math.Min(TotalWidth, Math.Max(Px(4), Width - Px(Compact ? 26 : 38))), TabTop, Px(Compact ? 22 : 32), Math.Max(1, Height - TabTop - (Compact ? Px(1) : Px(2))));
         private Rectangle Viewport => new Rectangle(0, 0, Math.Max(0, AddRect.Left), Height);
         private IEnumerable<(WindowSession Session, Rectangle Rect)> Rectangles()
         {
@@ -94,7 +96,7 @@ namespace AppTabs.App
             foreach (var session in sessions)
             {
                 int width = TabWidth(session);
-                yield return (session, new Rectangle(x, TabTop, width, Math.Max(1, Height - TabTop - Px(2))));
+                yield return (session, new Rectangle(x, TabTop, width, Math.Max(1, Height - TabTop - (Compact ? Px(1) : Px(2)))));
                 x += width + Px(4);
             }
         }
@@ -118,7 +120,7 @@ namespace AppTabs.App
             using (var pen = new Pen(Theme.Accent, Math.Max(1, DeviceDpi / 96F)))
             {
                 var add = AddRect; int x = add.Left + add.Width / 2, y = add.Top + add.Height / 2;
-                g.DrawLine(pen, x - Px(5), y, x + Px(5), y); g.DrawLine(pen, x, y - Px(5), x, y + Px(5));
+                g.DrawLine(pen, x - Px(Compact ? 4 : 5), y, x + Px(Compact ? 4 : 5), y); g.DrawLine(pen, x, y - Px(Compact ? 4 : 5), x, y + Px(Compact ? 4 : 5));
             }
             var saved = g.Save();
             try
@@ -133,14 +135,18 @@ namespace AppTabs.App
                     if (selected) using (var pen = new Pen(Theme.Accent, Px(2)) { StartCap = LineCap.Round, EndCap = LineCap.Round })
                         g.DrawLine(pen, entry.Rect.Left + Px(10), entry.Rect.Bottom - Px(2), entry.Rect.Right - Px(10), entry.Rect.Bottom - Px(2));
                     if (icons.TryGetValue(entry.Session.Identity.ImagePath, out var icon) && icon != null)
-                        g.DrawIcon(icon, new Rectangle(entry.Rect.X + Px(9), entry.Rect.Y + (entry.Rect.Height - Px(16)) / 2, Px(16), Px(16)));
+                    {
+                        int iconSize = Px(Compact ? 12 : 16);
+                        g.DrawIcon(icon, new Rectangle(entry.Rect.X + Px(Compact ? 5 : 9), entry.Rect.Y + (entry.Rect.Height - iconSize) / 2, iconSize, iconSize));
+                    }
                     else using (var pen = new Pen(Theme.Muted, Math.Max(1, DeviceDpi / 96F)))
                     {
-                        var box = new Rectangle(entry.Rect.X + Px(9), entry.Rect.Y + (entry.Rect.Height - Px(14)) / 2, Px(15), Px(12));
-                        g.DrawRectangle(pen, box); g.DrawLine(pen, box.Left, box.Top + Px(3), box.Right, box.Top + Px(3));
+                        int iconWidth = Px(Compact ? 11 : 15), iconHeight = Px(Compact ? 9 : 12);
+                        var box = new Rectangle(entry.Rect.X + Px(Compact ? 5 : 9), entry.Rect.Y + (entry.Rect.Height - iconHeight) / 2, iconWidth, iconHeight);
+                        g.DrawRectangle(pen, box); g.DrawLine(pen, box.Left, box.Top + Px(Compact ? 2 : 3), box.Right, box.Top + Px(Compact ? 2 : 3));
                     }
                     string title = (entry.Session.State == SessionState.Attached ? "" : "! ") + entry.Session.DisplayTitle;
-                    TextRenderer.DrawText(g, title, Font, new Rectangle(entry.Rect.X + Px(32), entry.Rect.Y, entry.Rect.Width - Px(58), entry.Rect.Height),
+                    TextRenderer.DrawText(g, title, Font, new Rectangle(entry.Rect.X + Px(Compact ? 22 : 32), entry.Rect.Y, entry.Rect.Width - Px(Compact ? 44 : 58), entry.Rect.Height),
                         selected ? Theme.Ink : Theme.Muted, TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.PreserveGraphicsClipping);
                     if (selected || entry.Session == hovered || (entry.Session == pressed && action == PointerAction.Detach))
                     {
@@ -152,12 +158,12 @@ namespace AppTabs.App
                                 g.FillEllipse(brush, close);
                         using (var pen = new Pen(over ? Theme.Danger : Theme.Muted, Math.Max(1, DeviceDpi / 96F)))
                         {
-                            int x = close.Left + close.Width / 2, y = close.Top + close.Height / 2, half = Px(4);
+                            int x = close.Left + close.Width / 2, y = close.Top + close.Height / 2, half = Px(Compact ? 3 : 4);
                             g.DrawLine(pen, x - half, y - half, x + half, y + half); g.DrawLine(pen, x + half, y - half, x - half, y + half);
                         }
                     }
                     else using (var pen = new Pen(Color.FromArgb(202, 214, 231)))
-                        g.DrawLine(pen, entry.Rect.Right, entry.Rect.Top + Px(8), entry.Rect.Right, entry.Rect.Bottom - Px(8));
+                        g.DrawLine(pen, entry.Rect.Right, entry.Rect.Top + Px(Compact ? 4 : 8), entry.Rect.Right, entry.Rect.Bottom - Px(Compact ? 4 : 8));
                 }
                 if (dragging && pressed != null)
                 {
@@ -171,7 +177,9 @@ namespace AppTabs.App
             }
             finally { g.Restore(saved); }
         }
-        private Rectangle CloseRect(Rectangle rect) => new Rectangle(rect.Right - Px(25), rect.Top + Px(3), Px(22), Math.Max(1, rect.Height - Px(6)));
+        private Rectangle CloseRect(Rectangle rect) => Compact
+            ? new Rectangle(rect.Right - Px(20), rect.Top + Px(1), Px(16), Math.Max(1, Math.Min(Px(16), rect.Height - Px(2))))
+            : new Rectangle(rect.Right - Px(25), rect.Top + Px(3), Px(22), Math.Max(1, rect.Height - Px(6)));
         private WindowSession? HitTab(Point point) => Viewport.Contains(point) && !InResizeBand(point) ? Rectangles().FirstOrDefault(t => t.Rect.Contains(point)).Session : null;
         private bool HitClose(WindowSession target, Point point) => HitTab(point) == target &&
             Rectangles().Any(t => t.Session == target && CloseRect(t.Rect).Contains(point));

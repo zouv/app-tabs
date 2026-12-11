@@ -59,6 +59,7 @@ namespace AppTabs.App
             content.DoubleClick += (_, __) => { if (controller.Sessions.Count == 0) OpenPicker(); };
             Controls.Add(content);
             InitializeChrome();
+            SetMiniMode(state.MiniMode, false);
             SetToolbarVisible(state.ToolbarHidden != true, false);
             detach.Click += (_, __) => ShowDetachMenu();
             saveGroup.Click += (_, __) => Queue(SaveGroup);
@@ -101,7 +102,7 @@ namespace AppTabs.App
                 try { keyboard = new KeyboardHook(action => Queue(() => HandleAction(action))); }
                 catch (Exception error) { SetStatus("标签快捷键未启用：" + error.Message); }
                 hotkey = new GlobalHotkey(Handle);
-                try { hotkey.Apply(state.HotkeyChoice); }
+                try { hotkey.Apply(state.Hotkey); }
                 catch (Exception error) { SetStatus(error.Message); }
             }
             monitor.Start(); RefreshUi();
@@ -331,19 +332,33 @@ namespace AppTabs.App
         {
             using (var dialog = new SettingsDialog(state, services))
             {
+                // While the capture field has focus the old hotkey is temporarily unregistered,
+                // so pressing the current combination is captured instead of hiding the host.
+                dialog.BeginHotkeyCapture = () => hotkey?.Dispose();
+                dialog.EndHotkeyCapture = () =>
+                {
+                    if (hotkey == null) return;
+                    try { hotkey.Apply(state.Hotkey); }
+                    catch (Exception error) { SetStatus("恢复全局快捷键失败：" + error.Message); }
+                };
                 if (RunModal(() => dialog.ShowDialog(this)) != DialogResult.OK) return;
                 TryAction(() =>
                 {
                     var candidate = CaptureState();
                     candidate.Preference = dialog.Preference;
-                    candidate.HotkeyChoice = dialog.HotkeyChoice;
+                    candidate.Hotkey = dialog.Hotkey;
                     candidate.HideToTray = dialog.HideToTray;
                     candidate.RecentJoinLimit = dialog.RecentJoinLimit;
                     candidate.BorderlessGrouped = dialog.BorderlessGrouped;
+                    candidate.MiniMode = dialog.MiniMode;
+                    candidate.ToolbarHidden = dialog.ToolbarHidden;
                     RecentAppsPolicy.Trim(candidate.RecentApps, candidate.RecentJoinLimit);
-                    SettingsCommit.Save(state, candidate, stateStore.Save, hotkey == null ? (Action<int>?)null : hotkey.Apply,
+                    SettingsCommit.Save(state, candidate, stateStore.Save, hotkey == null ? (Action<string>?)null : hotkey.Apply,
                         hotkey == null || hotkey.Registered);
-                    state = candidate; SyncCloseTooltip(); SyncTrayIcon(); SetStatus("设置已保存；挂载模式只影响新加入窗口。");
+                    state = candidate;
+                    SetMiniMode(state.MiniMode, false);
+                    SetToolbarVisible(state.ToolbarHidden != true, false);
+                    SyncCloseTooltip(); SyncTrayIcon(); SetStatus("设置已保存；挂载模式只影响新加入窗口。");
                 });
             }
         }
@@ -429,6 +444,7 @@ namespace AppTabs.App
                 if (action == TabAction.Detach) { if (controller.Active != null) Detach(controller.Active); return; }
                 if (action == TabAction.Search) { SearchTabs(); return; }
                 if (action == TabAction.ToggleToolbar) { ToggleToolbar(); return; }
+                if (action == TabAction.ToggleMiniMode) { ToggleMiniMode(); return; }
                 WindowSession? next;
                 if (action == TabAction.Last) next = controller.Sessions.LastOrDefault();
                 else if (action == TabAction.Next || action == TabAction.Previous) next = controller.Adjacent(action == TabAction.Next ? 1 : -1);
@@ -514,8 +530,20 @@ namespace AppTabs.App
         protected override void WndProc(ref Message m)
         {
             if (m.Msg == 0x312 && m.WParam.ToInt32() == GlobalHotkey.Id) { Queue(() => TryAction(ToggleHost)); return; }
+            if (m.Msg == NativeUi.WmAppActivateHost) { Queue(ActivateFromSecondInstance); return; }
             if (ProcessChromeMessage(ref m)) return;
             base.WndProc(ref m);
+        }
+        private void ActivateFromSecondInstance()
+        {
+            if (exiting) return;
+            if (modalDepth != 0)
+            {
+                IntPtr popup = NativeUi.GetLastActivePopup(Handle);
+                NativeUi.SetForegroundWindow(popup != Handle && NativeUi.IsWindowVisible(popup) ? popup : Handle);
+                return;
+            }
+            ShowHost();
         }
         private AppState CaptureState()
         {

@@ -5,7 +5,7 @@ using System.Windows.Forms;
 
 namespace AppTabs.App
 {
-    internal enum UiGlyph { App, AddWindow, DetachWindow, WindowGroup, Search, Settings, Minimize, Maximize, Restore, Close }
+    internal enum UiGlyph { App, AddWindow, DetachWindow, WindowGroup, Search, Settings, TabBar, Keyboard, Minimize, Maximize, Restore, Close }
 
     internal static class ChromeGlyphs
     {
@@ -45,6 +45,15 @@ namespace AppTabs.App
                         using (var brush = new SolidBrush(color))
                         { path.AddPolygon(points); path.AddEllipse(9, 9, 6, 6); graphics.FillPath(brush, path); }
                         break;
+                    case UiGlyph.TabBar:
+                        graphics.DrawRectangle(pen, 3, 6, 18, 13);
+                        graphics.DrawLine(pen, 3, 10, 21, 10);
+                        graphics.DrawLine(pen, 9, 10, 9, 19); graphics.DrawLine(pen, 15, 10, 15, 19); break;
+                    case UiGlyph.Keyboard:
+                        graphics.DrawRectangle(pen, 3, 7, 18, 11);
+                        graphics.DrawLine(pen, 6, 11, 8, 11); graphics.DrawLine(pen, 10, 11, 12, 11);
+                        graphics.DrawLine(pen, 14, 11, 16, 11); graphics.DrawLine(pen, 18, 11, 19, 11);
+                        graphics.DrawLine(pen, 7, 14, 17, 14); break;
                     case UiGlyph.Minimize: graphics.DrawLine(pen, 6, 13, 18, 13); break;
                     case UiGlyph.Maximize: graphics.DrawRectangle(pen, 6, 6, 12, 12); break;
                     case UiGlyph.Restore:
@@ -66,6 +75,7 @@ namespace AppTabs.App
         public UiGlyph Glyph { get => glyph; set { glyph = value; Invalidate(); } }
         public bool Caption { get; set; }
         public bool Primary { get; set; }
+        public bool Compact { get; set; }
         public bool ChromeTopEdge { get; set; }
         public Icon? ApplicationIcon { get; set; } // Borrowed; owned by MainForm.
         public IconButton(UiGlyph glyph, string accessibleName)
@@ -93,7 +103,7 @@ namespace AppTabs.App
             Color background = danger ? Theme.Danger : !Enabled ? Color.Transparent : pressed ? Theme.Pressed : hovered ? Theme.Hover : Primary ? Theme.AccentSoft : Color.Transparent;
             if (background != Color.Transparent)
                 using (var brush = new SolidBrush(background)) graphics.FillRectangle(brush, ClientRectangle);
-            int size = Theme.Pixels(DeviceDpi, Glyph == UiGlyph.App ? 24 : 18);
+            int size = Theme.Pixels(DeviceDpi, Compact ? (Glyph == UiGlyph.App ? 16 : 14) : (Glyph == UiGlyph.App ? 24 : 18));
             var rect = new Rectangle((Width - size) / 2, (Height - size) / 2, size, size);
             Color foreground = !Enabled ? Theme.Disabled : danger ? Color.White : Primary ? Theme.Accent : Theme.Ink;
             if (Glyph == UiGlyph.App && ApplicationIcon != null) graphics.DrawIcon(ApplicationIcon, rect);
@@ -131,10 +141,11 @@ namespace AppTabs.App
 
     internal sealed class ToolbarDivider : Control
     {
+        public bool Compact { get; set; }
         public ToolbarDivider() { TabStop = false; SetStyle(ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true); }
         protected override void OnPaint(PaintEventArgs e)
         {
-            int inset = Theme.Pixels(DeviceDpi, 8);
+            int inset = Theme.Pixels(DeviceDpi, Compact ? 5 : 8);
             using (var pen = new Pen(Theme.Line)) e.Graphics.DrawLine(pen, Width / 2, inset, Width / 2, Math.Max(inset, Height - inset));
         }
     }

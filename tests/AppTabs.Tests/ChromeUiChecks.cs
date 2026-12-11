@@ -58,11 +58,31 @@ namespace AppTabs.Tests
                     Check(SendMessage(ui.Handle, 0x84, IntPtr.Zero, PackedPoint(point)).ToInt32() == 12, "top frame hit testing at " + width);
                 }
                 var toolbarControl = ui.Controls.Find("toolbar", true).Single();
+                var libraryButton = ui.Controls.Find("windowGroup", true).Single();
+                Check(libraryButton.AccessibleName == "收藏与标签组…", "library toolbar uses the favorites and groups tip");
                 var appMenu = (ContextMenuStrip)typeof(MainForm).GetField("appMenu", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(ui)!;
                 var toggle = appMenu.Items.OfType<ToolStripMenuItem>().Single(item => item.Name == "toggleToolbar");
+                var mini = appMenu.Items.OfType<ToolStripMenuItem>().Single(item => item.Name == "miniMode");
+                var brandControl = ui.Controls.Find("brand", true).Single();
+                var captionStrip = ui.Controls.Find("captionButtons", true).Single();
+                int Px(int logical) => Math.Max(1, (int)Math.Round(logical * ui.DeviceDpi / 96.0));
+                Check(appMenu.Items.IndexOf(mini) < appMenu.Items.IndexOf(toggle), "mini mode item sits above the toolbar toggle");
+                Check(!mini.Checked && mini.Text == "Mini 模式" && bar.Parent!.Height == Px(36) && brandControl.Width == Px(36) &&
+                    captionStrip.Width == Px(126), "normal title bar starts at 36 logical pixels");
                 Check(toolbarControl.Visible && toggle.Text == "隐藏工具栏" && !toggle.Checked, "app icon menu offers hiding the toolbar");
                 Check(typeof(MainForm).GetField("tray", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(ui) == null,
                     "tray icon stays absent unless hide-to-tray is enabled");
+                int normalContent = ui.ContentBounds.Height;
+                mini.PerformClick();
+                Check(mini.Checked && bar.Parent!.Height == Px(20) && brandControl.Width == Px(20) && captionStrip.Width == Px(90) &&
+                    bar.Height == Px(20) && captionStrip.Controls[0].Width == Px(30) && toolbarControl.Height == Px(20),
+                    "mini mode uses 20px chrome and toolbar with 30px caption buttons");
+                Check(ui.ContentBounds.Height == normalContent + (Px(36) - Px(20)) * 2, "mini mode returns both saved rows to content");
+                SavePreview(ui, output, "app-tabs-mini.png");
+                Check(chromeStore.Read().MiniMode, "mini mode state is persisted");
+                mini.PerformClick();
+                Check(!mini.Checked && bar.Parent!.Height == Px(36) && toolbarControl.Height == Px(36) &&
+                    ui.ContentBounds.Height == normalContent, "mini mode restores normal metrics");
                 toggle.PerformClick();
                 Check(!toolbarControl.Visible && toggle.Text == "隐藏工具栏" && toggle.Checked, "app icon menu hides the toolbar");
                 Check(chromeStore.Read().ToolbarHidden, "toolbar hidden state is persisted");
@@ -73,6 +93,10 @@ namespace AppTabs.Tests
                 Check(!toolbarControl.Visible && toggle.Checked, "keyboard action hides the toolbar");
                 handleAction.Invoke(ui, new object[] { TabAction.ToggleToolbar });
                 Check(toolbarControl.Visible && !toggle.Checked, "keyboard action restores the toolbar");
+                handleAction.Invoke(ui, new object[] { TabAction.ToggleMiniMode });
+                Check(mini.Checked && bar.Parent!.Height == Px(20), "keyboard action enables mini mode");
+                handleAction.Invoke(ui, new object[] { TabAction.ToggleMiniMode });
+                Check(!mini.Checked && bar.Parent!.Height == Px(36), "keyboard action restores the normal title bar");
                 var nativeEdges = new[]
                 {
                     (new Point(-1, ui.ClientSize.Height / 2), 10), (new Point(ui.ClientSize.Width + 1, ui.ClientSize.Height / 2), 11),
@@ -89,6 +113,9 @@ namespace AppTabs.Tests
                 bar.Bind(sessions, sessions[0]);
                 ui.Size = new Size(780, 760); ui.PerformLayout();
                 SavePreview(ui, output, "app-tabs-overflow.png");
+                mini.PerformClick();
+                SavePreview(ui, output, "app-tabs-mini-tabs.png");
+                mini.PerformClick();
                 using (var bitmap = new Bitmap(bar.Width, bar.Height))
                 {
                     bar.DrawToBitmap(bitmap, new Rectangle(Point.Empty, bitmap.Size));
@@ -167,9 +194,17 @@ namespace AppTabs.Tests
                 trayUi.Show(); Application.DoEvents();
                 var trayIcon = (NotifyIcon?)typeof(MainForm).GetField("tray", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(trayUi);
                 Check(trayIcon != null && trayIcon.Visible && trayUi.Visible, "hide-to-tray keeps the tray icon visible while the host is shown");
+                Check(GetProp(trayUi.Handle, "AppTabs.HostWindow.v1") != IntPtr.Zero, "host publishes the second-instance activation marker");
                 var closing = new FormClosingEventArgs(CloseReason.UserClosing, false);
                 typeof(MainForm).GetMethod("OnFormClosing", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(trayUi, new object[] { closing });
                 Check(closing.Cancel && !trayUi.Visible && !trayUi.IsDisposed, "user close hides to tray without exiting or detaching");
+                Check(IsMarkedWindowEnumerated(trayUi.Handle), "hidden host stays discoverable for a second launch");
+                Check(GetProp(FindMarkedWindow(), "AppTabs.HostWindow.v1") != IntPtr.Zero,
+                    "second-instance enumeration returns a marked host window");
+                var findHost = typeof(MainForm).Assembly.GetType("AppTabs.App.Program", true)!
+                    .GetMethod("FindRunningHost", BindingFlags.Static | BindingFlags.NonPublic)!;
+                Check(GetProp((IntPtr)findHost.Invoke(null, null)!, "AppTabs.HostWindow.v1") != IntPtr.Zero,
+                    "second-instance lookup finds a marked host window");
                 typeof(MainForm).GetField("forceExit", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(trayUi, true);
                 var exiting = new FormClosingEventArgs(CloseReason.UserClosing, false);
                 typeof(MainForm).GetMethod("OnFormClosing", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(trayUi, new object[] { exiting });
@@ -215,6 +250,29 @@ namespace AppTabs.Tests
                     Check(bitmap.Width == size && bitmap.Height == size, "embedded icon loads at " + size);
         }
         private static IntPtr PackedPoint(Point point) => new IntPtr(unchecked((int)(((uint)point.Y & 0xffff) << 16 | ((uint)point.X & 0xffff))));
+        private delegate bool EnumWindowsCallback(IntPtr window, IntPtr parameter);
+        private static IntPtr FindMarkedWindow()
+        {
+            IntPtr found = IntPtr.Zero;
+            EnumWindows((window, parameter) =>
+            {
+                if (GetProp(window, "AppTabs.HostWindow.v1") == IntPtr.Zero) return true;
+                found = window; return false;
+            }, IntPtr.Zero);
+            return found;
+        }
+        private static bool IsMarkedWindowEnumerated(IntPtr target)
+        {
+            bool found = false;
+            EnumWindows((window, parameter) =>
+            {
+                if (window != target || GetProp(window, "AppTabs.HostWindow.v1") == IntPtr.Zero) return true;
+                found = true; return false;
+            }, IntPtr.Zero);
+            return found;
+        }
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr GetProp(IntPtr window, string name);
+        [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsCallback callback, IntPtr parameter);
         [DllImport("user32.dll", EntryPoint = "SendMessageW")] private static extern IntPtr SendMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
         [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] private static extern IntPtr GetWindowLongPtr(IntPtr window, int index);
     }
