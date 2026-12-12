@@ -20,6 +20,18 @@ function Write-Utf8([string]$path, [string]$text) {
     [IO.File]::WriteAllText($path, $text, [Text.UTF8Encoding]::new($false))
 }
 
+function Find-Iscc {
+    $candidates = @()
+    if ($env:LOCALAPPDATA) { $candidates += (Join-Path $env:LOCALAPPDATA 'Programs\Inno Setup 6\ISCC.exe') }
+    if (${env:ProgramFiles(x86)}) { $candidates += (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe') }
+    if ($env:ProgramFiles) { $candidates += (Join-Path $env:ProgramFiles 'Inno Setup 6\ISCC.exe') }
+    $found = $candidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+    if ($found) { return $found }
+    $command = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+    if ($command) { return $command.Source }
+    throw '找不到 Inno Setup 6 的 ISCC.exe。请先安装：winget install JRSoftware.InnoSetup'
+}
+
 function Read-Version {
     $value = (& dotnet msbuild $appProject -getProperty:Version -nologo 2>$null | Select-Object -Last 1)
     if ($null -ne $value) { $value = $value.Trim() }
@@ -183,17 +195,33 @@ function Write-Package {
         "AppTabs $version (x64)",
         "======================",
         "",
-        "Portable release: double-click AppTabs.exe. No installer or admin rights needed.",
+        "Portable release: double-click AppTabs.exe. No admin rights needed.",
+        "A per-user installer (AppTabs_<version>_x64-setup.exe) is also provided.",
         "User data: %LOCALAPPDATA%\AppTabs"
     ) -join "`r`n")
     $relZipName = "AppTabs_${version}_x64-unpack.zip"
     $relZip = Join-Path $stagingRelease $relZipName
     New-PackageZip $relUnpack $relZip ''
 
+    $relSetupName = "AppTabs_${version}_x64-setup.exe"
+    $relSetup = Join-Path $stagingRelease $relSetupName
+    $iscc = Find-Iscc
+    & $iscc "/DMyVersion=$version" "/DSourceDir=$relUnpack" "/DOutputDir=$stagingRelease" (Join-Path $root 'installer\AppTabs.iss') 2>&1 | Out-File -LiteralPath (Join-Path $stagingLogs 'installer.log') -Encoding utf8
+    if ($LASTEXITCODE -ne 0) {
+        Get-Content -LiteralPath (Join-Path $stagingLogs 'installer.log') -Tail 40
+        throw "Inno Setup failed. Log: $(Join-Path $stagingLogs 'installer.log')"
+    }
+    if (-not (Test-Path -LiteralPath $relSetup)) { throw "Missing installer output: $relSetup" }
+    $setupVersion = (Get-Item -LiteralPath $relSetup).VersionInfo.FileVersion
+    if ([string]::IsNullOrEmpty($setupVersion) -or -not $setupVersion.StartsWith($version)) {
+        throw "Installer version mismatch: $relSetup ($setupVersion != $version)"
+    }
+
     Test-PackageZip $debugSource $debugZip $debugName
     Test-PackageZip $relUnpack $relZip ''
     $relHash = (Get-FileHash -LiteralPath $relZip -Algorithm SHA256).Hash.ToLowerInvariant()
-    Write-Utf8 (Join-Path $stagingRelease 'SHA256SUMS.txt') "$relHash  $relZipName`n"
+    $setupHash = (Get-FileHash -LiteralPath $relSetup -Algorithm SHA256).Hash.ToLowerInvariant()
+    Write-Utf8 (Join-Path $stagingRelease 'SHA256SUMS.txt') "$relHash  $relZipName`n$setupHash  $relSetupName`n"
 
     New-Item -ItemType Directory -Force -Path $dist | Out-Null
     try { Publish-PackageSet $root $staging $dist }

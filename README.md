@@ -40,10 +40,12 @@ AppTabs 是一个面向 Windows 的标签式窗口管理器。它通过原生 Wi
 
 ### 下载并运行
 
-1. 从 [Releases](https://github.com/zouv/app-tabs/releases/latest) 下载 `AppTabs_<版本>_x64-unpack.zip`。
-2. 解压到任意目录，无需安装。
-3. 双击 `AppTabs.exe` 启动。
-4. 点击工具栏的 **加入窗口**，选择已经打开的软件主窗口。
+从 [Releases](https://github.com/zouv/app-tabs/releases/latest) 选择下载：
+
+- `AppTabs_<版本>_x64-setup.exe`：安装版，per-user 安装到 `%LOCALAPPDATA%\Programs\AppTabs`，无需管理员权限，提供开始菜单 / 可选桌面快捷方式与卸载入口。
+- `AppTabs_<版本>_x64-unpack.zip`：免安装版，解压到任意目录后双击 `AppTabs.exe`。
+
+启动后点击工具栏的 **加入窗口**，选择已经打开的软件主窗口。
 
 已有 AppTabs 运行时再次启动不会打开第二个宿主，而是直接把已运行窗口切到前台；即使它已隐藏到托盘也会恢复。
 
@@ -62,8 +64,9 @@ build.bat
 
 ```text
 dist\release\unpack\AppTabs.exe                              # 可直接运行
-dist\release\AppTabs_<版本>_x64-unpack.zip                   # 发布包
-dist\release\SHA256SUMS.txt                                  # 校验和
+dist\release\AppTabs_<版本>_x64-unpack.zip                   # 免安装发布包
+dist\release\AppTabs_<版本>_x64-setup.exe                    # per-user 安装包
+dist\release\SHA256SUMS.txt                                  # 校验和（只含上传资产）
 dist\dev\AppTabs_<版本>_x64-unpack-debug.zip                # 调试包（仅本地，不上传）
 ```
 
@@ -185,7 +188,7 @@ docs/                面向使用者和维护者的文档
 | `dev.bat` | 构建到 `.runtime\dev` 并启动开发版 |
 | `dev.bat -BuildOnly` | 只构建开发版，不启动 |
 | `run.bat` | 启动已构建的程序 |
-| `package.bat` | 生成 Debug / Release 便携包与 `SHA256SUMS.txt` |
+| `package.bat` | 生成 Debug / Release 便携包、per-user setup 与 `SHA256SUMS.txt` |
 | `clean.bat` | 清理 `bin` / `obj` 与测试截图，保留 `dist\` |
 
 默认构建启用警告即错误并运行测试。测试只使用 fake 接口与自建的 WinForms 跨进程窗口，不会接管用户已有软件，也不注册真实全局热键 / 键盘钩子。

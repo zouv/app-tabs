@@ -13,7 +13,7 @@
 - **最近更新**：2026-12-12
 - **整体状态**：✅ 0.5.0 已提交、推送、打包并上传 GitHub Release，等待用户实测
 - **工作分支**：`main`（已推送到 `origin/main`；`v0.5.0` 标签与 Release 已创建）
-- **发布约定**：GitHub Release 只上传正式 zip + `SHA256SUMS.txt`；`dist\dev` 的 debug zip 仅本地排障，不上传
+- **发布约定**：GitHub Release 上传正式 zip、per-user setup.exe 与 `SHA256SUMS.txt`；`dist\dev` 的 debug zip 仅本地排障，不上传
 - **最后验证状态**：`test.bat` ✅ 0 警告 / 0 错误，691 项断言通过；`build.bat` ✅ 0.5.0 打包；`sh check-docs.sh` ✅ 0 警告
 
 ---

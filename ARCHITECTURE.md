@@ -40,7 +40,7 @@ Program.Main
 | 设置 / 快捷键 / 托盘 | `SettingsDialog.cs`、`SettingsControls.cs`、`SettingsCommit.cs`、`KeyboardHook.cs`、`HotkeyDefinition.cs`、`NativeUi.cs` 的 `GlobalHotkey`、`MainForm.OnReady` | 标签组 / 打包 | §2.4 |
 | 标签组 / 应用收藏 | `MainForm.Library.cs`、`AppLibrary.cs`、`LibraryManagerDialog.cs`、`ApplicationLauncher.cs`、`GroupMatching.Match` | UI chrome 细节 | §2.5 |
 | 启动 / 恢复 / 看门狗 | `Program.cs`、`RecoveryJournal.cs`、`HostController.Detach / DetachAll` | 标签组 / 设置 UI | §2.6 |
-| 构建 / 打包 / 文档 | `scripts/*.ps1`、根目录 `*.bat`、`README.md`、`docs/`、`check-docs.sh` | `src/`、`tests/` | §6 |
+| 构建 / 打包 / 文档 | `scripts/*.ps1`、`installer/AppTabs.iss`、根目录 `*.bat`、`README.md`、`docs/`、`check-docs.sh` | `src/`、`tests/` | §6 |
 
 > 跨多个区域的任务才需要跨列读；仍然遵循「先定位函数名，再只读那几个函数」。
 
@@ -74,6 +74,7 @@ Program.Main
 | `tests/AppTabs.Tests/Program.cs` | 控制台断言主入口、fake、native helper、watchdog | 改测试框架 / 新增检查 |
 | `tests/AppTabs.Tests/*Checks.cs` | 按模块拆分的断言（Chrome / Tab / Dialog / Library / Settings / Native / DPI / Watchdog） | 改对应模块测试 |
 | `scripts/build.ps1` / `scripts/dev.ps1` / `scripts/package.ps1` / `PackageTransaction.ps1` / `ProcessGuard.ps1` | 构建测试、开发构建、打包快照 / 发布 / 回滚、运行中 AppTabs 的关闭策略（dev 直接强制；打包先确认） | 改构建与打包流程 |
+| `installer/AppTabs.iss` | Inno Setup 6 per-user 安装脚本：从 `dist\release\unpack` 收集文件，安装到 `%LOCALAPPDATA%\Programs\AppTabs`，创建快捷方式与卸载入口 | 改安装器行为 |
 | `scripts/create-icon.ps1` / `assets/` | 生成七尺寸 ICO 与预览；SVG 源图 | 改图标 |
 | 根目录 `*.bat` | Windows 双击入口：工具检查、参数与退出码 | 改脚本入口 |
 | `Directory.Build.props` / `app.manifest` | 版本 / TFM / 警告即错误；清单身份 | 发版 / 改平台约束 |
