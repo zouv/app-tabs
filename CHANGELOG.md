@@ -10,6 +10,11 @@
 
 ---
 
+## [未发布]
+
+### 变更
+- GitHub Release 只上传正式 zip 与 `SHA256SUMS.txt`；Debug 包（含 PDB / 构建日志）仍生成在本地 `dist\dev` 用于排障，但不再上传，`SHA256SUMS.txt` 只列上传资产。
+
 ## [0.5.0] — 2026-12-11
 
 ### 新增

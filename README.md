@@ -64,7 +64,7 @@ build.bat
 dist\release\unpack\AppTabs.exe                              # 可直接运行
 dist\release\AppTabs_<版本>_x64-unpack.zip                   # 发布包
 dist\release\SHA256SUMS.txt                                  # 校验和
-dist\dev\AppTabs_<版本>_x64-unpack-debug.zip                # 调试包
+dist\dev\AppTabs_<版本>_x64-unpack-debug.zip                # 调试包（仅本地，不上传）
 ```
 
 ## 使用方式

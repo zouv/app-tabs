@@ -77,6 +77,7 @@
 - UI：页签始终单行，不提供多行支持；标题栏无原生 caption，保留原生 side / bottom thick frame 作为较宽的不可见缩放命中区，顶部用 3px 缩放带（与页签栏同色）；工具栏加入菜单平铺最近应用（不二级菜单）、分离先弹菜单；状态消息放工具栏，不设底部状态栏；弹窗使用 `ShellDialog` 的圆角、1px 实色边框。
 - 脚本：`scripts/*.ps1` 必须兼容 Windows PowerShell 5.1（避免 PS7-only 语法），文件为 ASCII + LF；根目录 `.bat` 为 CRLF，只做工具检查、参数与退出码传递。非必要不添加依赖，添加前先确认。
 - 打包：`package.bat` 的 `snapshot → build → collect` 使用 `.runtime\package-staging`；成功发布 `dist\dev` 与 `dist\release`，失败回滚。占用发布目录的 AppTabs 会先列出 PID / 路径并询问：仅输入 Y 才先正常退出、12 秒后强制结束 AppTabs 自身，其它输入取消。`dist` / `artifacts` / `.runtime` 不入库。
+- 发布资产：GitHub Release 只上传 `dist\release` 的正式 zip 与 `SHA256SUMS.txt`；`dist\dev` 的 `*-unpack-debug.zip`（含 PDB / 构建日志）仅本地排障，不上传；`SHA256SUMS.txt` 只列上传资产。
 
 ---
 
