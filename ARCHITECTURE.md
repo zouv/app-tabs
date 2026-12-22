@@ -73,7 +73,7 @@ Program.Main
 | `KeyboardHook.cs` | 标签快捷键解析与前台范围判断 | 改键盘映射 |
 | `tests/AppTabs.Tests/Program.cs` | 控制台断言主入口、fake、native helper、watchdog | 改测试框架 / 新增检查 |
 | `tests/AppTabs.Tests/*Checks.cs` | 按模块拆分的断言（Chrome / Tab / Dialog / Library / Settings / Native / DPI / Watchdog） | 改对应模块测试 |
-| `scripts/build.ps1` / `scripts/dev.ps1` / `scripts/package.ps1` / `PackageTransaction.ps1` / `ProcessGuard.ps1` | 构建测试、开发构建、打包快照 / 发布 / 回滚、运行中 AppTabs 的关闭策略（dev 直接强制；打包先确认） | 改构建与打包流程 |
+| `scripts/build.ps1` / `dev.ps1` / `test.ps1` / `package.ps1` / `_common.ps1` / `PackageTransaction.ps1` | 构建、开发启动、控制台测试、打包发布 / 回滚与仓库内 AppTabs 进程守卫 | 改构建与打包流程 |
 | `installer/AppTabs.iss` | Inno Setup 6 per-user 安装脚本：从 `dist\release\unpack` 收集文件，安装到 `%LOCALAPPDATA%\Programs\AppTabs`，创建快捷方式与卸载入口 | 改安装器行为 |
 | `scripts/create-icon.ps1` / `assets/` | 生成七尺寸 ICO 与预览；SVG 源图 | 改图标 |
 | 根目录 `*.bat` | Windows 双击入口：工具检查、参数与退出码 | 改脚本入口 |
@@ -166,10 +166,11 @@ Program.Main
 
 | 我要改的东西 | 关键函数 / 锚点 | 备注 |
 |---|---|---|
-| 完整构建 / 测试 / 打包 | `scripts/build.ps1`、`build.bat` | 测试通过后调用 package 三个动作 |
-| 只测试 | `test.bat` | 构建并运行控制台断言 |
-| 开发构建 | `scripts/dev.ps1`、`dev.bat` | `.runtime\dev`；`-BuildOnly` 不启动；运行中的实例直接强制关闭 |
-| 打包 | `scripts/package.ps1` + `PackageTransaction.ps1`、`ProcessGuard.ps1`、`package.bat` | snapshot / build / collect；占用时先询问再关闭；dev + release 布局；失败回滚 |
+| 构建 | `scripts/build.ps1`、`build.bat` | `dotnet build` 解决方案（Debug / Release） |
+| 只测试 | `scripts/test.ps1`、`test.bat` | 构建 `AppTabs.Tests` 并运行控制台断言 |
+| 开发运行 | `scripts/dev.ps1`、`scripts/desktop.ps1`、`dev.bat` | `Close-RunningAppForDev` → 构建 Debug → 启动窗口；`run/stop/status` 由 `desktop.ps1` 管理 |
+| 打包 | `scripts/package.ps1` + `_common.ps1` + `PackageTransaction.ps1`、`package.bat` | 临时 publish Debug / Release → Inno Setup（可选）→ manifest / zip / SHA256 → 事务替换；占用时只处理仓库内 AppTabs |
+| 交付前总检 | `scripts/verify.ps1`、`verify.bat` | tests → `dotnet build -warnaserror` → `check-docs.sh` |
 | 文档体检 | `check-docs.sh` | 占位符 / 体量 / CLAUDE.md / 换行 / CHANGELOG 漏记 |
 
 ---
@@ -213,8 +214,8 @@ Program.Main
 ### 3.6 打包发布
 
 - **需求语义**：只发布本次构建产物；失败保留上一版；运行中的 AppTabs 不能被覆盖或结束。
-- **关键坑**：直接往 `dist\release` 复制会留下半成品；旧布局与 `unpack` 布局混用；`dotnet build` 增量复制可能保留旧时间戳。
-- **正确实现**：`package.ps1 snapshot` 记录旧 `dist\dev` / `dist\release`、清理 staging；`build` 用 `--no-incremental` 构建 Debug / Release 到 staging；`collect` 校验 zip 条目 / 长度 / SHA256 后 `Publish-PackageSet` 整体替换；`ProcessGuard.Request-CloseRunningAppTabs` 只在 snapshot 步骤列出占用进程并询问，仅 Y 才先正常关闭、12 秒后强制结束 AppTabs 自身；后续 `Assert-OutputUnlocked` 仍拒绝占用且不结束进程。
+- **关键坑**：直接往 `dist\release` 复制会留下半成品；旧布局与 `unpack` 布局混用；运行中的 app 可能锁住 publish 输出；安装器未找到时不应阻断 zip 发布。
+- **正确实现**：`scripts/package.ps1` 在 `.runtime\staging\package-<id>` 中分别 `dotnet publish` Debug / Release 到 `dev` / `release/unpack`；`Request-CloseRunningAppForPackage` 只匹配可执行文件位于本仓库内的 AppTabs，列出 PID / 路径，输入 Y 才先正常关闭、12 秒后强制结束；生成 `build-info.txt` / `README.txt` / `unpack-manifest.json`、调用 Inno Setup（`Get-IsccPath`，缺失时警告并跳过）生成 `AppTabs_<版本>_win-x64-setup.exe`、打包 zip 并写 `SHA256SUMS.txt`；最后 `Publish-PackageSet` 整体替换 `dist\dev` / `dist\release`，失败回滚，`.runtime\package.lock` 防并发。`--skip-installer` 只出 zip。
 
 ---
 
@@ -237,11 +238,12 @@ Program.Main
 
 > 做脚本 / 打包任务只读本节与 `scripts/`、根目录 bat，不用打开 `src/` 业务代码。
 
-- 根目录 bat：`setup.bat`（工具链 / 还原）、`build.bat`（测试 + 打包）、`dev.bat`（隔离 Debug，`-BuildOnly` 不启动，占用时交互确认）、`test.bat`（只测试）、`package.bat`（dev + release 打包，占用时交互确认）、`clean.bat`（清 bin / obj / 截图，保留 dist）、`run.bat`（启动 `dist\release\unpack\AppTabs.exe`）。
-- `scripts/build.ps1`：构建测试工程 → 运行断言 → 依次调用 `package.ps1 snapshot / build / collect`；snapshot 会列出占用发布目录的 AppTabs 并询问，输入 Y 后才关闭。
-- `scripts/dev.ps1`：核验运行中的 AppTabs 映像；Debug 输出 `.runtime\dev`；`-BuildOnly` 只构建、只处理占用 dev 输出的进程；不带参数会启动并等待退出。占用时列出 PID / 路径，交互式 Y 后才关闭。
-- `scripts/package.ps1` + `PackageTransaction.ps1` + `ProcessGuard.ps1`：`snapshot` 记录旧产物，并列出占用 dist / staging 的 AppTabs，交互式 Y 后才关闭（先正常退出，12 秒后强制结束）；`build` 以 `--no-incremental` 构建 Debug / Release；`collect` 生成 `dist\dev\AppTabs_<版本>_x64-unpack-debug.zip`、`dist\release\unpack\`、`dist\release\AppTabs_<版本>_x64-unpack.zip`、`SHA256SUMS.txt`，校验 zip 后整体替换，失败回滚。
-- 版本号：`Directory.Build.props` 的 `Version` 是唯一来源；脚本用 `dotnet msbuild -getProperty:Version` 读取。不要另写版本常量。
+- `manager.sh`：唯一命令清单（`build / dev / run / start / stop / restart / status / test / verify / package / clean / doctor / check-docs / help`）；Windows 构建 / 启停 / 打包逻辑分发到 `scripts/*.ps1`，共用函数在 `scripts/_common.ps1`。
+- 根目录 bat：`dev.bat`、`run.bat`、`stop.bat`、`build.bat`、`test.bat`、`verify.bat`、`package.bat`、`clean.bat`、`ci.bat`，纯 cmd 入口直接调用 `scripts/*.ps1`；失败暂停，`APP_TABS_NO_PAUSE=1` 可跳过。
+- `scripts/build.ps1` / `clean.ps1` / `desktop.ps1` / `dev.ps1` / `doctor.ps1` / `verify.ps1`：标准构建、清理、启动 / 停止 / 状态、开发构建、环境自检（含 Inno Setup 是否存在）、交付前总检；`scripts/test.ps1` 构建并运行 `AppTabs.Tests` 控制台断言。
+- `scripts/package.ps1` + `_common.ps1` + `PackageTransaction.ps1`：`Request-CloseRunningAppForPackage` 只处理可执行文件位于本仓库内的 AppTabs（输入 Y 才关闭，先正常退出、12 秒后强制）；在 `.runtime\staging` publish Debug / Release → 可选 Inno Setup（`Get-IsccPath` / `ISCC` 环境变量；找不到时警告并跳过）→ manifest / zip / `SHA256SUMS.txt` → `Publish-PackageSet` 事务替换 `dist\dev` / `dist\release`，失败回滚；`--skip-installer` 只出 zip。
+- 产物：`dist\dev\AppTabs_<版本>_win-x64-unpack-debug.zip`、`dist\release\unpack\`、`dist\release\AppTabs_<版本>_win-x64-unpack.zip`、`dist\release\AppTabs_<版本>_win-x64-setup.exe`（可选）、`dist\release\SHA256SUMS.txt`。
+- 版本号：`Directory.Build.props` 的 `Version` 是唯一来源；目标框架在该文件 `WindowsTfm` / `BaseTfm`；脚本用 `dotnet msbuild -getProperty:Version` 读取。不要另写版本常量。
 - 测试限制：不注册真实全局热键 / 键盘钩子，不枚举 / 接管用户软件；native helper 只用自建离屏窗口。真实第三方软件与键鼠交互必须由用户实测。
 
 ---
@@ -275,7 +277,7 @@ Program.Main
 - **库坏文件**：读取 / 验证失败要保留原文件并禁止覆盖；空库不能作为 fallback 写回。
 - **热键补偿不是事务**：`GlobalHotkey.Apply` 会先注销旧键；新键失败要恢复旧键，旧键恢复也失败时明确提示“当前不可用”。
 - **自定义全局快捷键**：持久化 `Hotkey` 字符串，`HotkeyDefinition` 统一解析 / 格式化；旧设置缺字段时按 `HotkeyChoice` 迁移（3 = 空）。捕获框聚焦时要临时注销旧键，否则按当前组合键会被全局热键截走；失焦 / 关闭设置必须恢复注册，保存时再由 `SettingsCommit` 应用新键。
-- **打包占用**：AppTabs 从 `dist\release\unpack` 运行时，`package.bat` 先列出 PID / 路径并默认取消；仅输入 Y 才先正常关闭、12 秒后强制结束 AppTabs 自身。强制结束可能让已嵌入窗口无法还原，绝不对其它软件动手。非交互环境直接失败并说明原因。
+- **打包占用**：AppTabs 从仓库内（含 `dist\release\unpack`）运行时，`package.bat` / `package` 只处理可执行文件位于本仓库内的 AppTabs，先列出 PID / 路径，仅输入 Y 才先尝试正常关闭、12 秒后强制结束；不触碰安装到其他位置的副本或其它软件。强制结束可能让已嵌入窗口无法还原。非交互环境可用 `APP_TABS_FORCE_CLOSE=1` 确认，否则失败并说明原因。
 - **欢迎页缩放**：内容区尺寸变化时必须 `Invalidate()`，否则文字停留在旧坐标；`content.Resize` 与主窗 `Resize` 都要覆盖。
 - **测试 ready 文件**：helper 先用临时文件写完整内容再 `File.Move` 发布，读取端以 `FileShare.ReadWrite` 重试；不要退回直接写最终文件名。
 

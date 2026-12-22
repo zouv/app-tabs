@@ -75,8 +75,8 @@
 - 布局坐标：调用方给出的 `bounds` 一律是 **content HWND 客户区坐标**；`NativeWindowApi.Layout` 为分组模式转换到屏幕坐标，嵌入模式保持子窗口坐标。
 - DPI：宿主采用 PerMonitorV2；通用嵌入要求目标 DPI awareness 相同。自动模式只在原生修改之前回退到分组；修改后失败先回滚，不盲目重试。
 - UI：页签始终单行，不提供多行支持；标题栏无原生 caption，保留原生 side / bottom thick frame 作为较宽的不可见缩放命中区，顶部用 3px 缩放带（与页签栏同色）；工具栏加入菜单平铺最近应用（不二级菜单）、分离先弹菜单；状态消息放工具栏，不设底部状态栏；弹窗使用 `ShellDialog` 的圆角、1px 实色边框。
-- 脚本：`scripts/*.ps1` 必须兼容 Windows PowerShell 5.1（避免 PS7-only 语法），文件为 ASCII + LF；根目录 `.bat` 为 CRLF，只做工具检查、参数与退出码传递。非必要不添加依赖，添加前先确认。
-- 打包：`package.bat` 的 `snapshot → build → collect` 使用 `.runtime\package-staging`；成功发布 `dist\dev` 与 `dist\release`，失败回滚。占用发布目录的 AppTabs 会先列出 PID / 路径并询问：仅输入 Y 才先正常退出、12 秒后强制结束 AppTabs 自身，其它输入取消。`dist` / `artifacts` / `.runtime` 不入库。
+- 脚本：`manager.sh` 是命令唯一来源，共用函数在 `scripts/_common.ps1`；`scripts/*.ps1` 必须兼容 Windows PowerShell 5.1（避免 PS7-only 语法），文件为 ASCII + LF；根目录 `.bat` 为 CRLF，只做工具检查、参数与退出码传递。非必要不添加依赖，添加前先确认。
+- 打包：`package` / `package.bat` 在 `.runtime\staging` 临时 publish Debug / Release，生成 `dist\dev\AppTabs_<版本>_win-x64-unpack-debug.zip`、`dist\release\unpack\`、`dist\release\AppTabs_<版本>_win-x64-unpack.zip`、per-user `AppTabs_<版本>_win-x64-setup.exe`（Inno Setup 6，可选）与 `SHA256SUMS.txt`；`Publish-PackageSet` 事务替换 `dist\dev` / `dist\release`，失败保留旧包并回滚。占用时 `package` 只处理可执行文件位于本仓库内的 AppTabs：列出 PID / 路径并询问，仅输入 Y 才先尝试正常退出、12 秒后强制结束，其它输入取消。`dist` / `artifacts` / `.runtime` 不入库。
 - 发布资产：GitHub Release 上传 `dist\release` 的正式 zip、per-user `setup.exe`（Inno Setup 6）与 `SHA256SUMS.txt`；`dist\dev` 的 `*-unpack-debug.zip`（含 PDB / 构建日志）仅本地排障，不上传；`SHA256SUMS.txt` 只列上传资产。
 
 ---
@@ -111,12 +111,14 @@
 
 ## 4. 验证（改完怎么确认没坏）
 
-命令入口是根目录 bat / `scripts/*.ps1`；先跑最小相关验证，再跑完整回归：
+命令的唯一来源是 `manager.sh`（`sh manager.sh help` 看全部）；先跑最小相关验证，再跑完整回归：
 
-- 完整构建 + 测试 + 打包：`powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build.ps1`，或 `build.bat`。脚本先构建测试工程、运行断言，再走 `package.bat` 的 snapshot / build / collect。
-- 只跑测试：`test.bat`（构建 `AppTabs.Tests` 并运行控制台断言）。
-- 开发构建：`dev.bat -BuildOnly`（输出 `.runtime\dev`，不启动程序；运行中的 AppTabs 会先被强制关闭）；不要用不带参数的 `dev.bat` 做自动验证，它会启动真实宿主。
-- 打包：`package.bat`（需要没有 AppTabs 从 `dist\release\unpack` 运行；占用时列出 PID / 路径并询问，仅输入 Y 才先正常退出、超时后强制结束 AppTabs，其它输入取消；非交互环境明确失败）。
+- 环境自检：`sh manager.sh doctor`（.NET SDK / PowerShell / 目标框架 / Inno Setup）。
+- 构建：`sh manager.sh build`；开发运行：`sh manager.sh dev`；只启动已有构建：`sh manager.sh run`。
+- 测试：`sh manager.sh test`（构建 `AppTabs.Tests` 并运行控制台断言）。
+- 交付前总检：`sh manager.sh verify`（test + 严格编译 warnaserror + check-docs）。
+- 打包：`sh manager.sh package`（产物在 `dist/dev` 与 `dist/release`；无 Inno Setup 时只警告并跳过 setup.exe，zip 仍生成；`--skip-installer` 显式跳过）。
+- 双击脚本：`dev.bat` `run.bat` `stop.bat` `build.bat` `test.bat` `verify.bat` `package.bat` `clean.bat` `ci.bat`；失败时暂停（`APP_TABS_NO_PAUSE=1` 跳过），`dev.bat` / `package.bat` 只处理仓库内 AppTabs 实例。
 - 文档体检：`sh check-docs.sh`（占位符 / 初始化块、根文档与 `CLAUDE.md`、体量、脚本换行、CHANGELOG 疑似漏记）。有 FAIL 时退出码为 1。
 
 改代码后至少跑测试或 lint；能跑起来的，运行后实测。UI / 交互改动尽量实际操作确认。第三方软件兼容性、真实拖动 / 贴边、跨屏 DPI、任务栏与全局热键 / 托盘仍需用户实测，不能用 fake / 合成窗口验证代替。
@@ -180,4 +182,4 @@
 
 > 自检：“新对话只读文档能否接力？”+“文档与代码是否一致？”两条都 yes 才算收工；收工前跑一次 `sh check-docs.sh`。
 
-<!-- vibe-coding-starter 2026-11-10.1 · 文档体系版本标记：初始化时保留，用来判断本项目的规则是否需要随模板升级（变更记录见模板仓库 vibe-coding-starter/README.md） -->
+<!-- vibe-coding-starter 2026-12-23.3 · 文档体系版本标记：初始化时保留，用来判断本项目的规则是否需要随模板升级（变更记录见模板仓库 vibe-coding-starter/README.md） -->

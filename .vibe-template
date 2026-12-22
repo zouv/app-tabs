@@ -1,8 +1,7 @@
-# 本项目手工对齐 vibe-coding-starter 文档体系；类型为自定义的 C# WinForms 桌面应用。
-# base_type 用于升级时对应模板类型（脚手架仍是项目自有实现）。
-type=custom
-base_type=desktop-dotnet-winforms
+# 由 vibe-coding-starter/init.sh 生成；类型为 desktop-dotnet-winforms，构建/打包脚本已对齐模板并有项目自有测试扩展。
+type=desktop-dotnet-winforms
 project_name=app-tabs
-template_version=2026-11-10.1
+template_version=2026-12-23.3
 created=2026-11-10
-upgraded=2026-11-11
+upgraded=2026-12-23
+toolchain=dotnet

@@ -1,30 +1,45 @@
 @echo off
 chcp 65001 >nul
-setlocal
-rem AppTabs - clean: remove build intermediates and test screenshots, keep dist\ packages.
+setlocal EnableExtensions
+
+rem ============================================================
+rem  AppTabs - Clean: run scripts/clean.ps1
+rem  Pure PowerShell entry; no Git Bash required.
+rem  Mirrors: sh manager.sh clean
+rem ============================================================
+
 pushd "%~dp0"
 if errorlevel 1 exit /b 1
-for %%P in (src\AppTabs.Core src\AppTabs.App tests\AppTabs.Tests) do (
-    for %%N in (bin obj) do (
-        if exist "%%P\%%N" (
-            rmdir /s /q "%%P\%%N" 2>nul
-            if exist "%%P\%%N" (
-                echo [WARN] Could not remove %%P\%%N\ - it may be in use.
-            ) else (
-                echo [OK] Removed %%P\%%N\
-            )
-        )
-    )
-)
-if exist artifacts (
-    rmdir /s /q artifacts 2>nul
-    if exist artifacts (
-        echo [WARN] Could not remove artifacts\ - it may be in use.
-    ) else (
-        echo [OK] Removed artifacts\
-    )
-)
-if exist dist\release echo [OK] Kept dist\ (dev zip, release unpack/zip and checksums)
-echo [OK] Clean done.
+
+where pwsh >nul 2>&1
+if errorlevel 1 goto :TryWindowsPowerShell
+set "PS=pwsh"
+goto :Run
+:TryWindowsPowerShell
+where powershell >nul 2>&1
+if errorlevel 1 goto :NoPowerShell
+set "PS=powershell"
+
+:Run
+echo ============================================================
+echo  Clean  ^|  scripts\clean.ps1
+echo ============================================================
+"%PS%" -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\clean.ps1" %*
+set "RC=%ERRORLEVEL%"
 popd
+if not "%RC%"=="0" goto :Fail
+
+echo.
+echo [SUCCESS] Clean done.
 exit /b 0
+
+:NoPowerShell
+echo [ERROR] PowerShell not found. Install PowerShell 7 or use Windows PowerShell 5.1.
+popd
+exit /b 1
+
+:Fail
+echo.
+echo [FAILED] clean failed ^(exit code %RC%^).
+if not "%APP_TABS_NO_PAUSE%"=="1" pause
+exit /b %RC%

@@ -1,32 +1,46 @@
 @echo off
 chcp 65001 >nul
-setlocal
-rem AppTabs - dev: check toolchain and build inputs, run an isolated Debug build, and wait for exit.
-rem A running AppTabs is force-closed before the build starts.
+setlocal EnableExtensions
+
+rem ============================================================
+rem  AppTabs - Dev: run scripts/dev.ps1
+rem  A running app instance is force-closed before the rebuild.
+rem  Pure PowerShell entry; no Git Bash required.
+rem  Mirrors: sh manager.sh dev
+rem ============================================================
+
 pushd "%~dp0"
 if errorlevel 1 exit /b 1
+
+where pwsh >nul 2>&1
+if errorlevel 1 goto :TryWindowsPowerShell
+set "PS=pwsh"
+goto :Run
+:TryWindowsPowerShell
 where powershell >nul 2>&1
-if errorlevel 1 (
-    echo [ERROR] Windows PowerShell is required.
-    popd & exit /b 1
-)
-where dotnet >nul 2>&1
-if errorlevel 1 (
-    echo [ERROR] .NET SDK is required. Install the .NET SDK and the .NET Framework 4.8 targeting pack.
-    popd & exit /b 1
-)
-if not exist "src\AppTabs.App\obj\project.assets.json" (
-    echo [INFO] Build inputs missing, running dotnet restore first...
-    dotnet restore AppTabs.sln --nologo || (popd & exit /b 1)
-)
-echo [INFO] Starting AppTabs in dev mode (isolated Debug output under .runtime\dev)...
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts\dev.ps1 %*
-set "CODE=%ERRORLEVEL%"
-if not "%CODE%"=="0" (
-    echo.
-    echo [ERROR] Dev exited with code %CODE%.
-    echo Check the messages above, then press any key to close this window.
-    pause >nul
-)
+if errorlevel 1 goto :NoPowerShell
+set "PS=powershell"
+
+:Run
+echo ============================================================
+echo  Dev  ^|  scripts\dev.ps1
+echo ============================================================
+"%PS%" -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\dev.ps1" %*
+set "RC=%ERRORLEVEL%"
 popd
-exit /b %CODE%
+if not "%RC%"=="0" goto :Fail
+
+echo.
+echo [SUCCESS] App started.
+exit /b 0
+
+:NoPowerShell
+echo [ERROR] PowerShell not found. Install PowerShell 7 or use Windows PowerShell 5.1.
+popd
+exit /b 1
+
+:Fail
+echo.
+echo [FAILED] dev failed ^(exit code %RC%^).
+if not "%APP_TABS_NO_PAUSE%"=="1" pause
+exit /b %RC%

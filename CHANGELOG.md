@@ -17,6 +17,7 @@
 
 ### 变更
 - GitHub Release 同时发布安装包、正式免安装 zip 与 `SHA256SUMS.txt`；Debug 包（含 PDB / 构建日志）仍生成在本地 `dist\dev` 用于排障，但不再上传，`SHA256SUMS.txt` 只列上传资产。
+- 构建、测试、打包与启停脚本统一对齐 `vibe-coding-starter` 的 `desktop-dotnet-winforms` 模板：统一 `manager.sh` 命令、`scripts/*.ps1` 布局、`Directory.Build.props` 的 `WindowsTfm` / `BaseTfm` 与发布包命名（`_win-x64-unpack.zip`、`_win-x64-setup.exe`）；`.vibe-template` 类型改为 `desktop-dotnet-winforms`。
 
 ## [0.5.0] — 2026-12-11
 

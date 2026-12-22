@@ -42,8 +42,8 @@ AppTabs 是一个面向 Windows 的标签式窗口管理器。它通过原生 Wi
 
 从 [Releases](https://github.com/zouv/app-tabs/releases/latest) 选择下载：
 
-- `AppTabs_<版本>_x64-setup.exe`：安装版，per-user 安装到 `%LOCALAPPDATA%\Programs\AppTabs`，无需管理员权限，提供开始菜单 / 可选桌面快捷方式与卸载入口。
-- `AppTabs_<版本>_x64-unpack.zip`：免安装版，解压到任意目录后双击 `AppTabs.exe`。
+- `AppTabs_<版本>_win-x64-setup.exe`：安装版，per-user 安装到 `%LOCALAPPDATA%\Programs\AppTabs`，无需管理员权限，提供开始菜单 / 可选桌面快捷方式与卸载入口。
+- `AppTabs_<版本>_win-x64-unpack.zip`：免安装版，解压到任意目录后双击 `AppTabs.exe`。
 
 启动后点击工具栏的 **加入窗口**，选择已经打开的软件主窗口。
 
@@ -51,23 +51,25 @@ AppTabs 是一个面向 Windows 的标签式窗口管理器。它通过原生 Wi
 
 ### 从源码构建
 
-需要 .NET SDK 与 .NET Framework 4.8 Targeting Pack：
+需要 .NET SDK 与 .NET Framework 4.8 Targeting Pack；生成安装包还需 Inno Setup 6（可选）：
 
-```powershell
+```bash
 git clone https://github.com/zouv/app-tabs.git
 cd app-tabs
-setup.bat
-build.bat
+sh manager.sh doctor
+sh manager.sh build
+sh manager.sh test
+sh manager.sh package
 ```
 
 构建、测试与打包产物位于 `dist\`：
 
 ```text
 dist\release\unpack\AppTabs.exe                              # 可直接运行
-dist\release\AppTabs_<版本>_x64-unpack.zip                   # 免安装发布包
-dist\release\AppTabs_<版本>_x64-setup.exe                    # per-user 安装包
+dist\release\AppTabs_<版本>_win-x64-unpack.zip               # 免安装发布包
+dist\release\AppTabs_<版本>_win-x64-setup.exe                # per-user 安装包
 dist\release\SHA256SUMS.txt                                  # 校验和（只含上传资产）
-dist\dev\AppTabs_<版本>_x64-unpack-debug.zip                # 调试包（仅本地，不上传）
+dist\dev\AppTabs_<版本>_win-x64-unpack-debug.zip            # 调试包（仅本地，不上传）
 ```
 
 ## 使用方式
@@ -178,20 +180,44 @@ docs/                面向使用者和维护者的文档
 
 核心逻辑与 UI 分离：`Core` 不引用 WinForms，便于用 fake 做纯策略测试；`App` 只负责界面编排与原生 API 接线。
 
-## 开发与测试
+## 构建命令 manager.sh
 
-| 命令 | 作用 |
+所有命令通过 `sh manager.sh <命令>` 执行（Windows 用 Git Bash），与 `sh manager.sh help` 一致；开关写成 `--kebab-case`（会转成 PowerShell 的 `-PascalCase`）：
+
+| 命令 | 说明 |
 |---|---|
-| `setup.bat` | 检查 .NET SDK / .NET Framework 4.8 Targeting Pack 并还原 |
-| `build.bat` | 构建、运行测试并执行完整打包流程 |
-| `test.bat` | 只构建并运行控制台断言 |
-| `dev.bat` | 构建到 `.runtime\dev` 并启动开发版 |
-| `dev.bat -BuildOnly` | 只构建开发版，不启动 |
-| `run.bat` | 启动已构建的程序 |
-| `package.bat` | 生成 Debug / Release 便携包、per-user setup 与 `SHA256SUMS.txt` |
-| `clean.bat` | 清理 `bin` / `obj` 与测试截图，保留 `dist\` |
+| `build` | 构建解决方案（Debug；`--configuration Release` 出 Release） |
+| `dev` | 构建 Debug 并启动窗口 |
+| `run` | 启动已构建的应用（没有构建产物时先构建） |
+| `start` | 同 `run`（后台启动并记录 `.runtime/app.json`） |
+| `stop` | 请求应用正常退出并等待最多 30 秒（绝不强杀） |
+| `restart` | `stop` 后再 `start` |
+| `status` | 查看是否在运行（pid、exe、启动时间） |
+| `test` | 构建测试工程并运行控制台断言 |
+| `verify` | 交付前总检：test + 严格编译（warnaserror）+ check-docs |
+| `package` | 出包到 `dist/dev`（Debug 调试包）与 `dist/release`（`unpack/` + 免安装 zip + setup.exe + SHA256SUMS） |
+| `clean` | 清理 bin/obj、`dist/`、`.runtime/staging`、`.runtime/package.lock` |
+| `doctor` | 检查 .NET SDK / PowerShell / 目标框架 / Inno Setup |
+| `check-docs` | 文档体系机械体检（同 `sh check-docs.sh`） |
+| `help` | 显示本帮助 |
 
-默认构建启用警告即错误并运行测试。测试只使用 fake 接口与自建的 WinForms 跨进程窗口，不会接管用户已有软件，也不注册真实全局热键 / 键盘钩子。
+## 双击脚本（Windows）
+
+根目录的 `.bat` 是给资源管理器里双击用的快捷入口；它们直接调用 `scripts\*.ps1`（逻辑与上表命令同源），纯 cmd + PowerShell，无需 Git Bash。成功时直接退出，失败时暂停显示错误：
+
+| 脚本 | 作用 |
+|---|---|
+| `dev.bat` | 构建 Debug 并启动开发版；若仓库内实例正在运行会先强制关闭 |
+| `run.bat` | 启动已构建的应用 |
+| `stop.bat` | 请求应用正常退出（等待最多 30 秒，不强杀） |
+| `build.bat` | 构建解决方案 |
+| `test.bat` | 构建测试工程并运行控制台断言 |
+| `verify.bat` | 交付前总检（test + 严格编译 + check-docs） |
+| `ci.bat` | clean → verify → package 一键流水线 |
+| `package.bat` | 出包到 `dist/dev` 与 `dist/release`；若仓库内实例正在运行会先列出进程并询问，输入 Y 才关闭 |
+| `clean.bat` | 清理构建产物与 `dist/` |
+
+设置环境变量 `APP_TABS_NO_PAUSE=1` 可跳过失败时的暂停（自动化 / CI 用）；非交互环境需要确认强制关闭运行中的实例时用 `APP_TABS_FORCE_CLOSE=1`。测试只使用 fake 接口与自建的 WinForms 跨进程窗口，不会接管用户已有软件，也不注册真实全局热键 / 键盘钩子。
 
 ## 文档
 
@@ -204,7 +230,7 @@ docs/                面向使用者和维护者的文档
 
 ## 贡献
 
-欢迎提交 Issue 和 Pull Request。提交前请先运行 `test.bat` 或 `build.bat`，并确保改动不接管、不结束用户已有的第三方软件。
+欢迎提交 Issue 和 Pull Request。提交前请先运行 `sh manager.sh verify` 或 `test.bat`，并确保改动不接管、不结束用户已有的第三方软件。
 
 报告问题时请提供可复现步骤、Windows 版本、目标软件与挂载模式；请勿在 Issue 中粘贴密钥、个人路径或其他敏感信息。
 

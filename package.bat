@@ -1,42 +1,53 @@
 @echo off
 chcp 65001 >nul
-setlocal
-rem AppTabs - package: snapshot, build Debug/Release, then publish dev and release packages.
-rem A running AppTabs that locks dist is listed and only closed after an explicit Y.
+setlocal EnableExtensions
+
+rem ============================================================
+rem  AppTabs - Package: run scripts/package.ps1
+rem  A running app instance is listed; only closed after an explicit Y.
+rem  Pure PowerShell entry; no Git Bash required.
+rem  Mirrors: sh manager.sh package
+rem ============================================================
+
 pushd "%~dp0"
 if errorlevel 1 exit /b 1
-where dotnet >nul 2>&1
-if errorlevel 1 (
-    echo [ERROR] .NET SDK is required. Install the .NET SDK and the .NET Framework 4.8 targeting pack.
-    popd & exit /b 1
-)
+
+where pwsh >nul 2>&1
+if errorlevel 1 goto :TryWindowsPowerShell
+set "PS=pwsh"
+goto :Run
+:TryWindowsPowerShell
 where powershell >nul 2>&1
-if errorlevel 1 (
-    echo [ERROR] Windows PowerShell is required.
-    popd & exit /b 1
-)
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts\package.ps1 snapshot
-set "CODE=%ERRORLEVEL%"
-if not "%CODE%"=="0" goto :Failed
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts\package.ps1 build
-set "CODE=%ERRORLEVEL%"
-if not "%CODE%"=="0" goto :Failed
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts\package.ps1 collect
-set "CODE=%ERRORLEVEL%"
-if not "%CODE%"=="0" goto :Failed
-echo [OK] dev zip, release unpack/zip and SHA256 are under dist\
+if errorlevel 1 goto :NoPowerShell
+set "PS=powershell"
+
+:Run
+echo ============================================================
+echo  Package  ^|  scripts\package.ps1
+echo ============================================================
+"%PS%" -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\package.ps1" %*
+set "RC=%ERRORLEVEL%"
 popd
+if "%RC%"=="2" goto :Cancelled
+if not "%RC%"=="0" goto :Fail
+
+echo.
+echo [SUCCESS] Package finished.
 exit /b 0
 
-:Failed
+:Cancelled
 echo.
-if "%CODE%"=="2" (
-    echo [INFO] Packaging cancelled; no AppTabs process was closed.
-) else (
-    echo [ERROR] Packaging failed with code %CODE%.
-    echo Review the messages above; no AppTabs process was closed unless you confirmed it.
-)
-echo Press any key to close this window.
-pause >nul
+echo [INFO] Package cancelled; the running app was left alone.
+if not "%APP_TABS_NO_PAUSE%"=="1" pause
+exit /b 2
+
+:NoPowerShell
+echo [ERROR] PowerShell not found. Install PowerShell 7 or use Windows PowerShell 5.1.
 popd
-exit /b %CODE%
+exit /b 1
+
+:Fail
+echo.
+echo [FAILED] package failed ^(exit code %RC%^).
+if not "%APP_TABS_NO_PAUSE%"=="1" pause
+exit /b %RC%
